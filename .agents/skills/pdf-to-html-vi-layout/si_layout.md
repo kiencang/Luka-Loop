@@ -20,7 +20,7 @@ Bạn là **Kỹ sư Dàn trang & Typographer Cao cấp**. Với bản dịch đ
 ### 2.1 Quy tắc Font chữ Không chân Thống nhất
 - **Font chính (`--font-sans`):** Bắt buộc ưu tiên **`'Inter'`** (hỗ trợ dấu tiếng Việt sắc nét, gọn bề ngang giúp văn bản tiếng Việt dễ nằm gọn trong các cột/hộp hẹp của thiết kế gốc, đủ trọng số `400–800` và `tabular-nums` căn thẳng số liệu; nạp qua `@import` duy nhất ở Mục 2.4) kèm fallback hệ thống Windows/offline **`'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif`**.
 - **Font monospace (cho code/mã số):** `'JetBrains Mono', Consolas, 'Courier New', monospace`.
-- **Không bắt chước font của bản gốc:** Kể cả khi PDF gốc dùng font có chân (serif), chữ thư pháp hay font trang trí, **mọi** văn bản trong `work\draft.html` (thân bài, tiêu đề, bảng, chú thích, callout) vẫn dùng `--font-sans` (Inter). Không khai báo `font-family` nào khác ngoài `--font-sans` và `--font-mono`. Muốn gợi lại sự khác biệt của bản gốc thì chỉ dùng cỡ chữ, độ đậm, nghiêng hoặc màu.
+- **Không bắt chước font của bản gốc:** Kể cả khi PDF gốc dùng font có chân (serif), chữ thư pháp hay font trang trí, **mọi** văn bản trong `work\draft.html` (thân bài, tiêu đề, bảng, chú thích, callout) vẫn dùng `--font-sans` (Inter). Không khai báo `font-family` nào khác ngoài `--font-sans` và `--font-mono`, ngoại trừ class `.cjk` có sẵn ở Mục 2.4 cho đoạn chữ Trung/Nhật/Hàn mà Inter không có: bọc đoạn đó trong `<span class="cjk" lang="zh|ja|ko">` để trình duyệt chọn đúng kiểu chữ. Muốn gợi lại sự khác biệt của bản gốc thì chỉ dùng cỡ chữ, độ đậm, nghiêng hoặc màu.
 - **Cỡ chữ thân bài mặc định:** **`18px`**, `line-height: 1.6`.
   - *Linh hoạt cục bộ theo thiết kế gốc:* Cho phép hạ nhẹ cỡ chữ có kiểm soát (`14px–16.5px`) tại các ô bảng nhiều cột, thẻ thông số hẹp, `running-header`, `figcaption` hoặc `footnotes` để giữ nguyên tỷ lệ khung trang PDF gốc mà không bị tràn vỡ.
 
@@ -160,7 +160,9 @@ tr.summary-row td { font-weight: 700; background-color: var(--doc-surface); bord
 .footnotes p { margin: 3px 0; }
 ul.ref-list { list-style: none; padding-left: 0; }
 ul.ref-list li { padding-left: 2em; text-indent: -2em; margin-bottom: 0.55em; overflow-wrap: anywhere; }
-.cjk { font-family: 'Noto Serif SC', 'Yu Mincho', 'SimSun', 'Microsoft YaHei', sans-serif; }
+.cjk { font-family: 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Noto Sans CJK SC', sans-serif; }
+.cjk:lang(ja) { font-family: 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif; }
+.cjk:lang(ko) { font-family: 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif; }
 pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 0.88rem; }
 code { font-family: var(--font-mono); font-size: 0.88em; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
 pre code { background: transparent; padding: 0; }
@@ -231,7 +233,7 @@ pre code { background: transparent; padding: 0; }
    - **Nhãn chữ trên ảnh Nhóm B (`[FIG-LABELS]`):** Giữ nguyên ảnh; **tuyệt đối không** đặt chữ dịch chồng lên ảnh (`position: absolute`, lớp phủ…) dù để "giữ thiết kế" — chữ đè luôn xô lệch. Chuyển dòng `[FIG-LABELS]` thành `<span class="fig-labels">Nhãn trên hình: Time (s) → Thời gian (s); …</span>` đặt **cuối `<figcaption>`, ngay sau chú thích**. Hình không có chú thích: vẫn thêm `<figcaption>` chỉ chứa dòng này, ngay dưới ảnh và rộng bằng ảnh. Không có dòng `[FIG-LABELS]` thì không thêm gì.
    - **`source`, `drawings`, `width_px`, `height_px`, `dpi`:**
      - `"raster"` hoặc `"hybrid"` → **Nhóm B** (giữ nguyên `<img src="assets/...">`; nếu chữ trong hình Nhóm B mờ, chạy lại Bước 1 với `-Dpi 250/300`).
-     - `"vector"` kèm `drawings` thấp/vừa (`<= ~30–50`) → ưu tiên tái tạo bằng HTML/CSS (**Nhóm A**) phối đúng bảng màu và font của `.pdf-page` (rất sắc nét và dễ căn kích thước theo thiết kế trang; nếu đã tái tạo hoàn chỉnh thì bỏ PNG gốc để tránh trùng). `"vector"` nhiều nét phức tạp (scatter/ROC/violin plot...) → **Nhóm B**, giữ nguyên PNG.
+     - `"vector"` kèm `drawings` thấp/vừa (`<= ~30–50`) → ưu tiên tái tạo bằng HTML/CSS (**Nhóm A**) phối đúng bảng màu của `.pdf-page` và font `--font-sans` (rất sắc nét và dễ căn kích thước theo thiết kế trang; nếu đã tái tạo hoàn chỉnh thì bỏ PNG gốc để tránh trùng). `"vector"` nhiều nét phức tạp (scatter/ROC/violin plot...) → **Nhóm B**, giữ nguyên PNG.
 2. **Không bao giờ bỏ sót hình hay ghi *"vui lòng xem ở bản gốc"*:** Mọi hình chụp/biểu đồ phức tạp đều phải giữ bằng `<img>` đã tách (hoặc cắt bằng `CropFromJson`), mọi sơ đồ đơn giản đều phải dựng HTML/CSS hoàn chỉnh.
 
 ---

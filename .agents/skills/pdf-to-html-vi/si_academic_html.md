@@ -192,7 +192,9 @@ th { background-color: var(--surface); font-weight: bold; }
 blockquote, .callout-box { margin: 1.5rem 0; padding: 0.9rem 1.2rem; background: var(--surface); border-left: 4px solid var(--accent); border-radius: 0 6px 6px 0; }
 .callout-box.is-warning { border-left-color: #d97706; }
 .table-note { font-size: 0.9rem; color: var(--muted); margin: -1rem 0 1.5rem; break-before: avoid; page-break-before: avoid; }
-.cjk { font-family: 'Noto Serif SC', 'Yu Mincho', 'SimSun', 'Microsoft YaHei', sans-serif; }
+.cjk { font-family: 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Noto Sans CJK SC', sans-serif; }
+.cjk:lang(ja) { font-family: 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif; }
+.cjk:lang(ko) { font-family: 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif; }
 ul.ref-list { list-style: none; padding-left: 0; }
 ul.ref-list li { padding-left: 2em; text-indent: -2em; margin-bottom: 0.6em; }
 .ref-list li, .footnotes li { overflow-wrap: anywhere; }
@@ -271,4 +273,4 @@ h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; line-heigh
 1. **Đầy đủ 100% & Văn phong Học thuật:** Không bỏ sót/tóm tắt đoạn văn, phụ lục, bảng dài hay `References`; văn phong tiếng Việt thoát ly trật tự tiếng Anh nhưng giữ trọn khẳng định/`hedging`/nhân quả/ngôi xưng, đã khử gạch nối ngắt dòng PDF, giữ đúng chữ Hy Lạp/chỉ số hóa học và lọc sạch tạp âm bản scan.
 2. **Đặt đúng ảnh & Chú thích đầy đủ:** Mọi ảnh Nhóm B nằm đúng mạch văn/ô `<td>` (đã nhìn trực tiếp ảnh để gán 1–1, không lắp mù), toàn văn `<figcaption>` khớp PDF gốc (không dính `...`), không trùng lặp PNG + sơ đồ HTML/CSS; ảnh Nhóm B có nhãn chữ cần dịch đã có dòng `fig-labels` in nghiêng (Mục 4.3 ý 5) và không có chữ nào đè lên ảnh.
 3. **Tương thích `reader_shell.html` & Chế độ Tối:** Đủ khung CSS biến màu từ Mục 4.1, đầu bài đặt trong `<header>` và thân bài bọc trong `<article>` (`<h1>`–`<h3>`); sơ đồ Nhóm A dùng `var(--...)` (không hardcode `#000`/`#fff`).
-4. **An toàn LaTeX & Ký tự đặc biệt:** Đã chừa khoảng trắng quanh `<` và `>` (`\( x < y \)`); không bọc LaTeX trong `<code>`/`<pre>`; gắn `.cjk` cho đoạn trích chữ Hoa/Nhật nếu có.
+4. **An toàn LaTeX & Ký tự đặc biệt:** Đã chừa khoảng trắng quanh `<` và `>` (`\( x < y \)`); không bọc LaTeX trong `<code>`/`<pre>`; gắn `.cjk` kèm `lang="zh|ja|ko"` (`<span class="cjk" lang="ja">`) cho đoạn chữ Trung/Nhật/Hàn nếu có.

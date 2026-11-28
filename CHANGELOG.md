@@ -2,6 +2,13 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [Unreleased]
+### Fixed
+- **Quy tắc font của chế độ giữ thiết kế tự mâu thuẫn với class `.cjk`:** `si_layout.md` Mục 2.1 cấm khai báo `font-family` nào ngoài `--font-sans`/`--font-mono`, nhưng bộ CSS bắt buộc ở Mục 2.4 lại có `.cjk` dùng font có chân (Noto Serif SC, Yu Mincho, SimSun). Nay:
+  - Mục 2.1 ghi rõ ngoại lệ `.cjk` cho đoạn chữ Trung/Nhật/Hàn mà Inter không có, bọc trong `<span class="cjk" lang="zh|ja|ko">`;
+  - `.cjk` ở cả hai skill dùng font không chân có sẵn trên Windows (Microsoft YaHei, Yu Gothic, Malgun Gothic), thêm `.cjk:lang(ja)` và `.cjk:lang(ko)` để chữ Nhật, chữ Hàn hiện đúng kiểu; mục tự kiểm 4 của `si_academic_html.md` nhắc ghi `lang`;
+  - sơ đồ Nhóm A dựng lại bằng HTML dùng font `--font-sans` (trước đây ghi "font của `.pdf-page`", dễ hiểu nhầm thành font của PDF gốc).
+
 ## [1.1.49] - 2026-11-28
 ### Changed
 - **Hai skill dịch giữ nguyên mức khẳng định khi tránh lặp từ** (`si_academic_html.md` và `si_translation.md`, Mục 2.2): trước đây skill dặn "đa dạng hóa cách diễn đạt" và lấy ví dụ `understand` → *hiểu rõ / nắm vững / thấu suốt* (các từ mạnh yếu khác nhau), nên agent có thể đổi luân phiên "cho thấy / chứng minh / chỉ ra" làm lệch mức khẳng định của bài khoa học. Nay:
