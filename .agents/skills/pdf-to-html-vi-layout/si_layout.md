@@ -195,8 +195,9 @@ pre code { background: transparent; padding: 0; }
    - **Hai khối nội dung độc lập đặt cạnh nhau (sidebar + thân bài, 2 card so sánh, 2 cột metadata, bố cục trang bìa/brochure):** Dùng **`CSS Grid` / `Flexbox`** (`display: grid; grid-template-columns: ...; gap: ...; align-items: start;`). Thêm `min-width: 0;` cho item bên trong Grid để bảng/ảnh không phá rộng cột.
    - **TUYỆT ĐỐI KHÔNG** dùng `<table>` để giả lập chia cột dàn trang.
 2. **Câu văn nối từ trang nọ sang trang kia (`<!-- cont -->`):**
-   - Nếu gặp đoạn đánh dấu `<!-- cont -->` vắt trang, bạn hiểu rằng đó là ranh giới cứng tương ứng với vị trí ngắt trang của văn bản gốc tiếng Anh, nếu bạn cũng ngắt trang tại đó ở văn bản dịch tiếng Việt, nó thường tạo ra khoảng không hụt chữ phía sau (underfull page).
-   - Bạn phải khắc phục điều đó một cách chắc chắn bằng cách lấy thêm chữ của trang sau đến **dấu kết thúc câu (dấu chấm, dấu hỏi, dấu chấm than, dấu chấm lửng) gần nhất** ngay sau từ bị ngắt cứng, nhưng việc lấy thêm không được phép quá 1 dòng. Nếu phải lấy thêm hơn 1 dòng mới tìm thấy dấu kết thúc câu, bạn bắt buộc ngắt cứng trang đúng vị trí `<!-- cont -->` và thêm dấu `...` vào từ cuối của trang trước, rồi thêm dấu `...` vào trước từ bắt đầu của trang sau.  
+   - Dấu `<!-- cont -->` đánh dấu một câu bị ngắt qua ranh giới giữa Trang `N` và Trang `N+1` trong bản gốc (không chèn tag này vào HTML đầu ra).
+   - **Nếu phần còn lại của câu ở đầu Trang `N+1` ngắn** (chỉ còn vài từ đến khoảng một mệnh đề ngắn) và không kéo theo chú thích chân trang (`[FN]`) của Trang `N+1`: có thể kéo nốt phần cuối câu đó về cuối `<section id="pdf-page-N">` để câu kết thúc trọn vẹn trên cùng khung trang.
+   - **Nếu phần còn lại dài hơn (hoặc cần giữ sát ranh giới trang gốc):** giữ nguyên mạch câu vắt qua hai trang — đóng `</p>` ở cuối Trang `N`, sang đầu Trang `N+1` mở `<p style="text-indent: 0;">` viết tiếp tự nhiên (giữ nguyên chữ thường nếu đang giữa câu). **Tuyệt đối không** tự chèn dấu `...` vào cuối trang trước hay đầu trang sau (dễ gây nhầm là lược bớt nội dung hoặc lẫn ký hiệu toán học).
 3. **Thụt lề đầu dòng & Drop Caps:**
    - Chỉ áp dụng `text-indent: 1.5em` khi tài liệu gốc thực sự thụt đầu dòng từng đoạn. Nếu tái tạo Drop Caps (`float: left`), kiểm tra cẩn thận để không làm vỡ khoảng cách từ đầu tiên.
 4. **Bảng biểu phức tạp:**
