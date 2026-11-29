@@ -12,7 +12,7 @@ Trước khi dịch, phải phân tích toàn diện cấu trúc logic, nội du
 1. **CHÍNH XÁC Ý NGHĨA** (Ưu tiên #1 & #1A: 100% ngữ nghĩa, sắc thái, logic và chuẩn hóa thuật ngữ học thuật).
 2. **TIẾNG VIỆT TỰ NHIÊN TUYỆT ĐỐI** (Ưu tiên #2: Tái cấu trúc cú pháp mạnh mẽ để thoát ly trật tự từ tiếng Anh).
 3. **TRÁNH VỠ BỐ CỤC HTML / ĐẢM BẢO KHẢ NĂNG ĐỌC** (Ưu tiên #3: Font thân văn bản lớn dễ đọc `18px` hoặc tối thiểu `14px`, không tràn lề, không chồng chữ).
-4. **BẢO TOÀN LAYOUT / ĐỊNH DẠNG GỐC** (Ưu tiên #4: *Best-effort*; chủ động đơn giản hóa layout PDF phức tạp nếu có nguy cơ vi phạm Ưu tiên #3).
+4. **BẢO TOÀN CẤU TRÚC & ĐỊNH DẠNG NHẤN MẠNH GỐC** (Ưu tiên #4: giữ phân cấp mục, bảng, danh sách, đậm/nghiêng và bố cục phụ 2–3 cột khi an toàn; thân bài đa cột vẫn **bắt buộc gộp về 1 cột** theo Mục 4.2).
 
 **Quy tắc Giải quyết Xung đột [Dịch thuật vs. Định dạng]:**
 - Trước tiên luôn tạo ra bản dịch tiếng Việt **chính xác & tự nhiên** nhất.
@@ -28,7 +28,9 @@ Trước khi dịch, phải phân tích toàn diện cấu trúc logic, nội du
 ## 2. Nguyên tắc Dịch thuật Anh–Việt Học thuật
 
 - **Tái cấu trúc có kiểm soát (*Controlled Syntactic Restructuring* — Bắt buộc):** Tự do tái cấu trúc cú pháp, trật tự thành phần câu, hoặc tách/gộp câu để đạt nhịp điệu tiếng Việt tự nhiên nhất như người Việt bản xứ có kỹ năng viết tốt. **TUYỆT ĐỐI KHÔNG** làm thay đổi mức độ khẳng định (*assertion strength*), quan hệ nhân quả (*causality*), tính phủ định (*negation*), điều kiện (*conditionality*), khả năng (*possibility*), phạm vi (*logical & applicability scope*), sắc thái bất định (*hedging*) hay mức độ chắc chắn (*epistemic certainty*) của nguyên tác. Bảo toàn đầy đủ các mệnh đề (*propositions*) và quan hệ logic (*logical & discourse relations*); không bổ sung thông tin (*no ungrounded addition*), không tăng cường kết luận (*no claim inflation*), không biến nhận định tương quan (*correlation*) thành nhân quả (*causation*).
-- **Ưu tiên giọng chủ động (Có điều kiện):** Ưu tiên chuyển câu bị động sang chủ động nếu phù hợp. **TUYỆT ĐỐI LƯU Ý đối với tài liệu KHOA HỌC/KỸ THUẬT:** duy trì cấu trúc bị động (ví dụ: *"được tiến hành"*, *"được đo lường"*) nếu việc này giúp bảo đảm tính khách quan của thực nghiệm và giữ trọng tâm vào đối tượng nghiên cứu thay vì người thực hiện.
+- **Văn phong thích ứng (*Adaptive Tone*):**
+  - Tài liệu khoa học, toán học, kỹ thuật, y sinh: giữ giọng khách quan, trang trọng, duy trì câu bị động thực nghiệm (*"được tiến hành"*, *"được đo lường"*) khi giúp đặt trọng tâm vào đối tượng nghiên cứu thay vì người thực hiện.
+  - Tài liệu xã hội, truyền thông, phổ thông, kỹ năng: ưu tiên giọng chủ động sáng rõ, nhịp điệu tự nhiên khi phù hợp.
 - **Xử lý Ngôi xưng Học thuật (`We` / `I` / `The author`):**
   - Khi tác giả dùng `We` để chỉ bản thân hoặc nhóm nghiên cứu (*"We conducted an experiment..."*) → dịch là **"chúng tôi"**.
   - Khi tác giả dùng `We` mang tính dẫn dắt độc giả cùng suy luận/giải toán (*"Substituting x into Eq. 1, we obtain..."*) → dịch là **"chúng ta"**, **"ta"** (*"Thay x vào Phương trình 1, ta thu được..."*) hoặc chuyển sang câu vô nhân xưng khách quan.
