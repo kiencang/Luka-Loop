@@ -97,15 +97,16 @@ Trước khi dịch, phải phân tích toàn diện cấu trúc logic, nội du
 ## 3. Bản địa hóa, Đơn vị, Số liệu & Thuật ngữ
 
 - **Quy tắc Quy đổi Kép (Imperial → Metric):**
-  - Chuyển đổi sang đơn vị hệ mét chuẩn Việt Nam (miles → km, feet/inches → m/cm, lbs → kg, °F → °C) và trình bày số liệu chuyển đổi trong dấu ngoặc đơn ngay phía sau số liệu gốc:
+  - Chuyển đổi sang đơn vị hệ mét chuẩn Việt Nam (miles → km, feet/inches → m/cm/mm, lbs → kg, °F → °C) và trình bày số liệu chuyển đổi trong dấu ngoặc đơn ngay phía sau số liệu gốc:
     - `The package weighs 5 lbs and is 10 inches long.` → `Gói hàng nặng 5 lbs (khoảng 2,3 kg) và dài 10 inches (25,4 cm).`
     - `The temperature is 77°F.` → `Nhiệt độ là 77°F (25°C).`
-  - **Độ chính xác khi quy đổi:** Bảo toàn mức độ chi tiết tương đương số liệu gốc: số quy đổi không được ghi chính xác hơn số gốc; làm tròn thì thêm chữ "khoảng".
+  - **Độ chính xác khi quy đổi:** Chọn mức làm tròn đủ chính xác và gọn gàng, không kéo dài đuôi thập phân thừa nhưng cũng không làm tròn quá thô gây lệch lớn (vd `5 lbs` → `khoảng 2,3 kg`, không viết `2,26796 kg` và không rút thô thành `2 kg`). Khi số gốc có độ chính xác cao / nhiều chữ số thập phân, số quy đổi phải giữ mức độ chi tiết tương đương (vd `5,25 lbs` → `khoảng 2,38 kg`, `1,250 inches` → `31,75 mm`). Thêm chữ *"khoảng"* khi kết quả có làm tròn; không cần *"khoảng"* khi phép quy đổi đúng tuyệt đối theo hệ số định nghĩa (như `10 inches (25,4 cm)`, `77°F (25°C)`).
   - **Trường hợp giữ nguyên:**
     - Thông số thương mại tiêu chuẩn hoặc tên model (vd: `"màn hình 27 inch"`, `"ống nước phi 21"`).
     - Dữ liệu trong bảng biểu. Việc quy đổi sẽ gây rối mắt và thường phá bố cục. Chỉ nên ghi một dòng chú thích quy đổi ngay dưới bảng, chỉ cho những đơn vị có trong bảng (vd: 1 inch = 2,54 cm; 1 lb ≈ 0,45 kg).
 - **Định dạng số & Tiền tệ:**
-  - Trong văn xuôi tiếng Việt: dấu chấm (`.`) phân cách hàng nghìn (`1.234.567`), dấu phẩy (`,`) làm dấu thập phân (`1.234,56`).
+  - Trong **văn xuôi, bảng biểu (`<table>`) và nhãn sơ đồ Nhóm A** tiếng Việt: dấu chấm (`.`) phân cách hàng nghìn (`1.234.567`), dấu phẩy (`,`) làm dấu thập phân (`1.234,56`).
+  - **Khoảng tin cậy, cặp tọa độ & dãy số thập phân:** khi dùng dấu phẩy thập phân, đổi dấu phẩy phân cách giữa các số thành dấu chấm phẩy (`;`) để tránh nhầm lẫn (vd `95% CI [0.42, 0.89]` → `khoảng tin cậy 95% [0,42; 0,89]`; `(1.5, 2.8)` → `(1,5; 2,8)`).
   - Tiền tệ đặt sau số, cách một khoảng trắng: `$1,234,567.89` → `1.234.567,89 USD` (hoặc `đô la Mỹ`), `$25.99` → `25,99 đô la Mỹ`, `£100` → `100 bảng Anh`, `€50` → `50 EUR`.
   - **CẢNH BÁO KỸ THUẬT (NGHIÊM NGẶT):** Trong **LaTeX** (`\(...\)`, `\[...\]`) và trong **Code HTML/CSS/SVG/JS** (`margin: 1.5rem`, `viewBox="0 0 10.5 20"`, `stroke-width="1.2"`), **TUYỆT ĐỐI giữ nguyên dấu chấm (`.`)** cho số thập phân.
 - **Ngày tháng:** `DD/MM/YYYY` hoặc `ngày DD tháng MM năm YYYY` (`October 26, 2023` → `26/10/2023` hoặc `ngày 26 tháng 10 năm 2023`).
