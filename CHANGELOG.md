@@ -2,7 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [Unreleased]
+## [1.1.51] - 2026-11-29
+### Added
+- **Bổ sung bộ PDF thử thách SI thủ công trong `demo/`:** thêm bài báo khoa học giả lập 3 trang do AI tạo (`demo/SI_Benchmark_Paper_Demo.pdf`, phủ đủ 3 loại ảnh `raster` / `vector` / `hybrid`, bảng học thuật 8 cột, công thức toán, quy đổi đơn vị, thang rào đón/thống kê Mục 2.2 và ngắt trang `<!-- cont -->`), script tái tạo `demo/build_si_benchmark_pdf.py` và `demo/README.md` ghi rõ nguồn gốc mô phỏng AI.
+
 ### Changed
 - **Mở rộng thang mức khẳng định, nhân quả, thống kê & đồng bộ ví dụ *few-shot* trong cả hai bộ SI dịch thuật (`si_academic_html.md`, `si_translation.md`):**
   - Mục 2.2 bổ sung đầy đủ các nhóm từ khoa học dễ dịch lệch bậc: rào đón yếu & tường thuật quan điểm tác giả khác (`appear/seem to`, `tend to`, `may not` ≠ `cannot`, `observe/find`, `is consistent with/supports`, tách `demonstrate` khỏi `prove`, `confirm/establish`, `hypothesize`, `argue/claim`); phân tách nhóm tương quan/đóng góp (`associated with`, `predict`, `contribute to`, `mediate/modulate`) với nhân quả trực tiếp (`cause/induce/lead to/drive`); tách `significant` (*có ý nghĩa thống kê*) khỏi `substantial/considerable` (*đáng kể*), `percentage points` (*điểm phần trăm*) khỏi `%`, bổ sung `negligible`/`marginal(ly)`/`comparable`; khóa biên logic (`no evidence of X` ≠ không có X, `necessary` ≠ `sufficient`, `if` ≠ `only if` ≠ `iff`, `at least/at most`) và cấm cả việc tự lược bỏ rào đón/phạm vi giới hạn.
