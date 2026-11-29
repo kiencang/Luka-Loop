@@ -2,6 +2,12 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [Unreleased]
+### Changed
+- **Mở rộng thang mức khẳng định, nhân quả, thống kê & đồng bộ ví dụ *few-shot* trong cả hai bộ SI dịch thuật (`si_academic_html.md`, `si_translation.md`):**
+  - Mục 2.2 bổ sung đầy đủ các nhóm từ khoa học dễ dịch lệch bậc: rào đón yếu & tường thuật quan điểm tác giả khác (`appear/seem to`, `tend to`, `may not` ≠ `cannot`, `observe/find`, `is consistent with/supports`, tách `demonstrate` khỏi `prove`, `confirm/establish`, `hypothesize`, `argue/claim`); phân tách nhóm tương quan/đóng góp (`associated with`, `predict`, `contribute to`, `mediate/modulate`) với nhân quả trực tiếp (`cause/induce/lead to/drive`); tách `significant` (*có ý nghĩa thống kê*) khỏi `substantial/considerable` (*đáng kể*), `percentage points` (*điểm phần trăm*) khỏi `%`, bổ sung `negligible`/`marginal(ly)`/`comparable`; khóa biên logic (`no evidence of X` ≠ không có X, `necessary` ≠ `sufficient`, `if` ≠ `only if` ≠ `iff`, `at least/at most`) và cấm cả việc tự lược bỏ rào đón/phạm vi giới hạn.
+  - Mục 2.1 đồng bộ toàn bộ 6 ví dụ *few-shot* cho nhất quán 100% với Mục 2.2 (sửa `significant` → `substantial` ở #1, giữ lực khẳng định `overcomes` ở #3, sửa `suggests` → *gợi ý* / `established` → *xác lập* / `correlation` → *mối tương quan* ở #4, chuẩn hóa #5/#6) và bổ sung ví dụ #7 minh họa kết quả thống kê, điểm phần trăm và phủ định bằng chứng (`no evidence`).
+
 ## [1.1.50] - 2026-11-29
 ### Fixed
 - **Quy tắc font của chế độ giữ thiết kế tự mâu thuẫn với class `.cjk`:** `si_layout.md` Mục 2.1 cấm khai báo `font-family` nào ngoài `--font-sans`/`--font-mono`, nhưng bộ CSS bắt buộc ở Mục 2.4 lại có `.cjk` dùng font có chân (Noto Serif SC, Yu Mincho, SimSun). Nay:
