@@ -2,6 +2,12 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.52] - 2026-11-29
+### Changed
+- **Đồng bộ tài liệu dự án & lịch sử chất lượng:** bổ sung `mathjax_guard.py` vào danh sách mã nguồn `tools/src/` trong `README.md`, `THIRD_PARTY_LICENSES.md` và `dev/DEVELOPMENT.md`; bổ sung `main_text.py` vào sơ đồ phân tầng `figure_detector/` trong `dev/DEVELOPMENT.md`; sửa lỗi chính tả nhỏ và bổ sung mục `demo/` & `dev/` trong `README.md`; cập nhật phạm vi phiên bản trên `dev/quality_history.md` tới `v1.1.52`.
+- **Thu hẹp quyền mặc định của CI (`.github/workflows/ci.yml`):** khai báo rõ `permissions: contents: read` theo nguyên tắc đặc quyền tối thiểu cho workflow kiểm thử.
+- **Chuẩn hóa kết thúc dòng (EOF LF):** bổ sung ký tự xuống dòng cuối tệp cho `dev/ab_history/ab_key_AB9.json` và `dev/ab_history/ab_key_AB10.json`.
+
 ## [1.1.51] - 2026-11-29
 ### Added
 - **Bổ sung bộ PDF thử thách SI thủ công trong `demo/`:** thêm bài báo khoa học giả lập 3 trang do AI tạo (`demo/SI_Benchmark_Paper_Demo.pdf`, phủ đủ 3 loại ảnh `raster` / `vector` / `hybrid`, bảng học thuật 8 cột, công thức toán, quy đổi đơn vị, thang rào đón/thống kê Mục 2.2 và ngắt trang `<!-- cont -->`), script tái tạo `demo/build_si_benchmark_pdf.py` và `demo/README.md` ghi rõ nguồn gốc mô phỏng AI.
