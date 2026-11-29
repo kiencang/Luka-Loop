@@ -2,6 +2,21 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.53] - 2026-11-29
+### Added
+- **Bộ 4 tệp PDF kiểm chứng bảo toàn thiết kế thực tế (`demo/layout_benchmark/`):** bổ sung 4 tài liệu born-digital chuẩn khoa học–kỹ thuật (tổng 17 trang, phủ đủ cả 4 loại hình ảnh `raster`, `vector`, `hybrid` và `table_cell`) kèm bộ script tạo lại trong `demo/layout_benchmark/src/` (`build_all.py`, `common.py`, `doc01_ieee.py`–`doc04_landscape.py`) và tài liệu mô tả chi tiết trong `demo/README.md`:
+  - `01_ieee_2col_signal_processing_5p.pdf` (A4 dọc, 5 trang): bài báo IEEE 2 cột, `Algorithm 1`, bảng 9 cột gộp ô vắt trang (`Table I`), 7 phương trình đánh số, `References` 2 cột.
+  - `02_textbook_margin_heat_transfer_4p.pdf` (A4 dọc, 4 trang): chương giáo trình lề bất đối xứng 66/30, 4 hộp sư phạm mã màu, bảng `Table 4.1` kèm 4 ảnh nhỏ `table_cell`, bài tập lồng cấp.
+  - `03_policy_report_energy_storage_4p.pdf` (A4 dọc, 4 trang): báo cáo kỹ thuật–chính sách có banner tối màu, 4 thẻ KPI, khối 60/36 kèm hộp tối `Technical Spotlight`, 3 thẻ kịch bản, ma trận huy hiệu trạng thái và lưới 4 trụ cột.
+  - `04_landscape_deck_ml_inference_4p.pdf` (A4 ngang, 4 trang): bộ slide khổ ngang 60/40, sơ đồ luồng, bảng 9 cột dày và hàng 3 biểu đồ bằng chiều cao kèm dải kết luận nền tối.
+
+### Fixed
+- **Cải thiện thực chứng độ ổn định bố cục HTML & PDF trong `si_layout.md` (chế độ `pdf-to-html-vi-layout`):**
+  - **Chặn vỡ bố cục nhiều cột / thẻ KPI / lề bên khi xuất PDF & chuẩn hóa khổ giấy A4:** bắt buộc mọi truy vấn responsive màn hình nhỏ phải viết `@media screen and (max-width: ...)` (cấm viết thiếu `screen and` khiến vùng in A4 `~703px` kích hoạt nhầm bố cục 1 cột di động) và đặt `@page { size: A4; margin: 10mm 12mm; }` trong Global CSS mẫu (khổ ngang vẫn đổi sang `size: A4 landscape;`).
+  - **Chuẩn hóa công thức đánh số `.eq-row` / `.eq-main` / `.eq-num` & triệt tiêu thanh cuộn dọc thừa:** bổ sung bộ class công thức vào Global CSS mẫu (`overflow-x: auto; overflow-y: hidden; padding: 4px 0;` trên HTML, `.eq-main mjx-container { margin: 0 !important; }` và `overflow: visible !important;` trong `@media print`), đồng thời bắt buộc tách số hiệu `(1)`, `(4.3)` ra `<span class="eq-num">` thay vì nhồi `\qquad (1)` trong LaTeX — giúp số phương trình thẳng hàng sát mép phải trên HTML và xóa hoàn toàn thanh cuộn xám trên PDF.
+  - **Chống gãy số trang ở thanh đầu/chân trang:** thêm `.running-header > :last-child, .page-footer > :last-child { flex-shrink: 0; white-space: nowrap; }` để nhãn `Trang X / Y` / `Slide X / Y` không bị bẻ thành 2 dòng.
+- **Đồng bộ thông số kích thước `si_layout.md` trong `.agents/skills/pdf-to-html-vi-layout/SKILL.md`** (`~264 dòng / ~25 KB`).
+
 ## [1.1.52] - 2026-11-29
 ### Changed
 - **Đồng bộ tài liệu dự án & lịch sử chất lượng:** bổ sung `mathjax_guard.py` vào danh sách mã nguồn `tools/src/` trong `README.md`, `THIRD_PARTY_LICENSES.md` và `dev/DEVELOPMENT.md`; bổ sung `main_text.py` vào sơ đồ phân tầng `figure_detector/` trong `dev/DEVELOPMENT.md`; sửa lỗi chính tả nhỏ và bổ sung mục `demo/` & `dev/` trong `README.md`; cập nhật phạm vi phiên bản trên `dev/quality_history.md` tới `v1.1.52`.
