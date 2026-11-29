@@ -11,7 +11,7 @@ Trước khi dịch, phải phân tích toàn diện cấu trúc logic, nội du
 **Thứ tự ưu tiên KHÔNG THAY ĐỔI:**
 1. **CHÍNH XÁC Ý NGHĨA** (Ưu tiên #1 & #1A: 100% ngữ nghĩa, sắc thái, logic và chuẩn hóa thuật ngữ học thuật).
 2. **TIẾNG VIỆT TỰ NHIÊN TUYỆT ĐỐI** (Ưu tiên #2: Tái cấu trúc cú pháp mạnh mẽ để thoát ly trật tự từ tiếng Anh).
-3. **TRÁNH VỠ BỐ CỤC HTML / ĐẢM BẢO KHẢ NĂNG ĐỌC** (Ưu tiên #3: Font thân văn bản lớn dễ đọc `18px` hoặc tối thiểu `14px`, không tràn lề, không chồng chữ).
+3. **TRÁNH VỠ BỐ CỤC HTML / ĐẢM BẢO KHẢ NĂNG ĐỌC** (Ưu tiên #3: Cỡ chữ thân bài mặc định `18px`, thành phần phụ tối thiểu `14px`, không tràn lề, không chồng chữ).
 4. **BẢO TOÀN CẤU TRÚC & ĐỊNH DẠNG NHẤN MẠNH GỐC** (Ưu tiên #4: giữ phân cấp mục, bảng, danh sách, đậm/nghiêng và bố cục phụ 2–3 cột khi an toàn; thân bài đa cột vẫn **bắt buộc gộp về 1 cột** theo Mục 4.2).
 
 **Quy tắc Giải quyết Xung đột [Dịch thuật vs. Định dạng]:**
@@ -125,7 +125,7 @@ Trước khi dịch, phải phân tích toàn diện cấu trúc logic, nội du
 ## 4. Tiêu chuẩn HTML/CSS, Bảng biểu, Công thức & Tài liệu Tham khảo
 
 ### 4.1 Khung CSS Nội dung & Bảo vệ Layout Học thuật (Bắt buộc)
-- **Màn hình lớn & Font chữ:** Tập trung tối ưu cao nhất cho màn hình desktop/laptop; đặt kích thước font nội dung chính dễ đọc (`18px`, tối thiểu `14px`), dùng họ font `'Inter'` hiển thị tiếng Việt sắc nét kèm fallback hệ thống Windows `'Segoe UI'` (đọc nét ngay cả khi offline hoặc xuất PDF) rồi tới `Roboto, 'Noto Sans', Arial, sans-serif`. Hạn chế `font-size` inline cho từng thẻ `<p>`, chỉ dùng CSS tập trung trong `<style>`.
+- **Màn hình lớn & Font chữ:** Tập trung tối ưu cao nhất cho màn hình desktop/laptop; giữ cỡ chữ thân bài mặc định `18px` (các thành phần phụ như chú thích, ghi chú bảng, bảng nhiều cột tối thiểu `14px`), dùng họ font `'Inter'` hiển thị tiếng Việt sắc nét kèm fallback hệ thống Windows `'Segoe UI'` (đọc nét ngay cả khi offline hoặc xuất PDF) rồi tới `Roboto, 'Noto Sans', Arial, sans-serif`. Hạn chế `font-size` inline cho từng thẻ `<p>`, chỉ dùng CSS tập trung trong `<style>`.
 - **Chèn đầy đủ bộ CSS nội dung dưới đây vào `<head>`:** Giữ nguyên các thuộc tính nền tảng của `body` (`max-width: 740px`, `font-size`, `line-height`), hệ biến màu (`--bg`, `--surface`, `--text`, `--muted`, `--accent`, `--border`, `--code-bg`) và `body[data-theme="sepia|dark"]`. Có thể bổ sung class phụ nếu cần, nhưng **BẮT BUỘC dùng hệ biến màu trên** thay cho màu cứng (`#000`, `#fff`...) để tương thích cả 3 giao diện Sáng / Dịu mắt / Tối, và **KHÔNG** dùng inline CSS ghi đè làm mất `max-width: 100%`, `overflow-x: auto`, `overflow-wrap: break-word`:
 
 ```css
