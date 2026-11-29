@@ -18,6 +18,7 @@ Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ 
 
 ### Fixed
 - **Sửa mâu thuẫn câu chữ về `<figcaption>` với dòng dịch nhãn ảnh (`fig-labels` / `[FIG-LABELS]`) trong `si_layout.md` và `si_academic_html.md`:** thống nhất điều kiện chỉ thêm `<figcaption>` khi bản gốc có chú thích hoặc khi ảnh có dòng dịch nhãn chữ trên hình, không tự bịa số hình hay chú thích.
+- **Sửa lỗi gốc `rem` và phân tầng cỡ chữ trong `si_layout.md` (Mục 2.1 & 2.4):** đặt `html { font-size: 18px; }` (`body { font-size: 1rem; }`) và chuyển `@media print` sang `html { font-size: 10.5pt; }` để các thành phần dùng `rem` (`.running-header`, `.footnotes`, `.table-note`, `figcaption`, `table`, `pre`) hiển thị đúng ngưỡng `14,04px–16,2px` trên màn hình và không bị to hơn thân bài khi xuất PDF; thêm `font-size: 1em;` cho `pre code` chặn lỗi co chữ 2 lần; bổ sung phân tầng Mục 2.1 (`14px–16.5px` cho văn bản phụ đọc theo câu/đoạn, mở ngoại lệ `12px–13.5px` cho nhãn ngắn/sơ đồ Nhóm A/bảng quá dày, sàn tuyệt đối `12px`).
 
 ## [1.1.50] - 2026-11-29
 ### Fixed

@@ -21,8 +21,9 @@ Bạn là **Kỹ sư Dàn trang & Typographer Cao cấp**. Với bản dịch đ
 - **Font chính (`--font-sans`):** Bắt buộc ưu tiên **`'Inter'`** (hỗ trợ dấu tiếng Việt sắc nét, gọn bề ngang giúp văn bản tiếng Việt dễ nằm gọn trong các cột/hộp hẹp của thiết kế gốc, đủ trọng số `400–800` và `tabular-nums` căn thẳng số liệu; nạp qua `@import` duy nhất ở Mục 2.4) kèm fallback hệ thống Windows/offline **`'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif`**.
 - **Font monospace (cho code/mã số):** `'JetBrains Mono', Consolas, 'Courier New', monospace`.
 - **Không bắt chước font của bản gốc:** Kể cả khi PDF gốc dùng font có chân (serif), chữ thư pháp hay font trang trí, **mọi** văn bản trong `work\draft.html` (thân bài, tiêu đề, bảng, chú thích, callout) vẫn dùng `--font-sans` (Inter). Không khai báo `font-family` nào khác ngoài `--font-sans` và `--font-mono`, ngoại trừ class `.cjk` có sẵn ở Mục 2.4 cho đoạn chữ Trung/Nhật/Hàn mà Inter không có: bọc đoạn đó trong `<span class="cjk" lang="zh|ja|ko">` để trình duyệt chọn đúng kiểu chữ. Muốn gợi lại sự khác biệt của bản gốc thì chỉ dùng cỡ chữ, độ đậm, nghiêng hoặc màu.
-- **Cỡ chữ thân bài mặc định:** **`18px`**, `line-height: 1.6`.
-  - *Linh hoạt cục bộ theo thiết kế gốc:* Cho phép hạ nhẹ cỡ chữ có kiểm soát (`14px–16.5px`) tại các ô bảng nhiều cột, thẻ thông số hẹp, `running-header`, `figcaption` hoặc `footnotes` để giữ nguyên tỷ lệ khung trang PDF gốc mà không bị tràn vỡ.
+- **Cỡ chữ thân bài mặc định:** **`18px`** (`1rem` trên `html`), `line-height: 1.6`.
+  - *Thành phần phụ đọc theo câu/đoạn:* Hạ có kiểm soát trong **`14px–16.5px`** (`0.78rem–0.92rem`) tại bảng thông thường, `figcaption`, `.table-note`, `footnotes` và `running-header` để giữ tỷ lệ học thuật và bảo đảm dấu thanh kép tiếng Việt sắc nét.
+  - *Ngoại lệ cực hẹp (chỉ khi thực sự cần):* Nhãn ngắn trong sơ đồ Nhóm A chật, huy hiệu (`badge`)/tag, `running-header` dài hoặc bảng quá nhiều cột (7+ cột) khi `14px` vẫn tràn vỡ có thể hạ xuống **`12px–13.5px`** (`0.67rem–0.75rem`, ưu tiên `rem` để tự co đúng tỷ lệ khi xuất PDF) — **tuyệt đối không hạ dưới `12px`** (tương đương sàn `7pt` khi in, trừ `<sup>`/`<sub>`) và **không dùng cho văn xuôi nhiều dòng**.
 
 ### 2.2 Khung Giấy Từng Trang (class `.pdf-page`) & Chiều rộng Linh hoạt (`740px–1000px`)
 - Toàn bộ tài liệu đặt trên nền ngoài trung tính nhẹ (vd `#eef2f6`), mỗi trang PDF gốc được dựng thành **một khung giấy riêng biệt**:
@@ -57,13 +58,15 @@ Bạn là **Kỹ sư Dàn trang & Typographer Cao cấp**. Với bản dịch đ
 
 *, *::before, *::after { box-sizing: border-box; }
 
+html { font-size: 18px; }      /* Gốc 1rem = 18px (khi in = 10.5pt) để mọi thành phần rem co đúng tỷ lệ */
+
 body {
     margin: 0;
     padding: 28px 16px;
     background-color: var(--doc-canvas);
     color: var(--doc-ink);
     font-family: var(--font-sans);
-    font-size: 18px;
+    font-size: 1rem;
     line-height: 1.6;
     overflow-wrap: break-word;
 }
@@ -165,12 +168,13 @@ ul.ref-list li { padding-left: 2em; text-indent: -2em; margin-bottom: 0.55em; ov
 .cjk:lang(ko) { font-family: 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif; }
 pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 0.88rem; }
 code { font-family: var(--font-mono); font-size: 0.88em; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
-pre code { background: transparent; padding: 0; }
+pre code { background: transparent; padding: 0; font-size: 1em; }
 
 /* An toàn xuất PDF */
 @media print {
     @page { margin: 10mm 12mm; }
-    body { background: #ffffff !important; padding: 0 !important; font-size: 10.5pt; }
+    html { font-size: 10.5pt; }
+    body { background: #ffffff !important; padding: 0 !important; }
     figure img { max-height: 82vh; }
     .pdf-page {
         width: 100% !important;
