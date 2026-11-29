@@ -10,6 +10,7 @@ Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ 
 - **Chuẩn hóa độ chính xác quy đổi đơn vị & định dạng số liệu khoa học ở Mục 3 (`si_academic_html.md`, `si_translation.md`):**
   - Giải quyết mâu thuẫn giữa ví dụ quy đổi (`5 lbs → khoảng 2,3 kg`, `10 inches → 25,4 cm`) và quy tắc làm tròn: giữ số quy đổi gọn, chính xác (không làm tròn thô thành `2 kg`, không kéo dài đuôi thập phân thừa), giữ độ chi tiết tương đương khi số gốc có nhiều chữ số thập phân (`5,25 lbs → khoảng 2,38 kg`, `1,250 inches → 31,75 mm`), chỉ thêm *"khoảng"* khi có làm tròn và bỏ *"khoảng"* khi đúng tuyệt đối theo hệ số định nghĩa.
   - Thống nhất phạm vi dùng dấu `,` thập phân cho cả văn xuôi, bảng biểu (`<table>`) và nhãn sơ đồ Nhóm A, đồng thời quy ước đổi dấu phẩy phân cách trong khoảng tin cậy/cặp tọa độ thành dấu `;` (`95% CI [0.42, 0.89]` → `khoảng tin cậy 95% [0,42; 0,89]`).
+- **Đồng bộ quy tắc cấm macro LaTeX và lệnh riêng của MathJax sang Pha 2 (`si_translation.md`):** bổ sung quy định không định nghĩa macro LaTeX (`\newcommand`, `\def`, `\let`, `\newenvironment`...), không dùng `\mmlToken`/`\bbox`/`\require` (đóng khung dùng `\boxed{...}`), và bọc tên lệnh LaTeX nhắc trong câu văn bằng backticks (`` `\url` ``) ngay từ bước tạo `work\translated.md` để tránh bị Auto-QA chặn lại ở Bước 4.
 
 ## [1.1.50] - 2026-11-29
 ### Fixed
