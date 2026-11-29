@@ -108,6 +108,7 @@ p { margin: 0 0 0.85em; }
     gap: 12px;
     font-style: italic;
 }
+.running-header > :last-child, .page-footer > :last-child { flex-shrink: 0; white-space: nowrap; }
 
 /* Luồng chữ đa cột chảy liên tục */
 .multi-column-flow { column-gap: 28px; column-fill: balance; orphans: 2; widows: 2; }
@@ -170,12 +171,19 @@ pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; paddin
 code { font-family: var(--font-mono); font-size: 0.88em; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
 pre code { background: transparent; padding: 0; font-size: 1em; }
 
+/* Công thức toán đánh số & chống thanh cuộn dọc thừa */
+.eq-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; break-inside: avoid; page-break-inside: avoid; }
+.eq-main { flex: 1; min-width: 0; text-align: center; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.eq-main mjx-container { margin: 0 !important; }
+.eq-num { flex-shrink: 0; font-size: 0.9rem; color: var(--doc-muted); white-space: nowrap; }
+
 /* An toàn xuất PDF */
 @media print {
-    @page { margin: 10mm 12mm; }
+    @page { size: A4; margin: 10mm 12mm; }
     html { font-size: 10.5pt; }
     body { background: #ffffff !important; padding: 0 !important; }
     figure img { max-height: 82vh; }
+    .eq-main { overflow: visible !important; }
     .pdf-page {
         width: 100% !important;
         max-width: 100% !important;
@@ -188,7 +196,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
     .pdf-page.print-break-after { break-after: page; page-break-after: always; }
 }
 ```
-*(Lưu ý `@media print`: Nếu toàn bộ PDF gốc là slide/infographic khổ ngang, thêm `@page { size: A4 landscape; margin: 8mm 10mm; }`. Chỉ gắn class `print-break-after` cho các trang ít chữ chắc chắn nằm gọn trong 1 trang giấy như trang bìa hoặc từng slide, tránh tạo trang thừa 1–2 dòng khi trang văn bản tiếng Việt dài ra.)*
+*(Lưu ý `@media print` & responsive: Nếu toàn bộ PDF gốc là slide/infographic khổ ngang, đổi thành `@page { size: A4 landscape; margin: 8mm 10mm; }`. Mọi truy vấn responsive cho màn hình nhỏ **BẮT BUỘC** viết `@media screen and (max-width: ...)` — **TUYỆT ĐỐI KHÔNG** viết `@media (max-width: ...)` thiếu `screen and`, vì vùng in giấy A4 dọc chỉ rộng ~`703px` khiến trình duyệt kích hoạt nhầm bố cục 1 cột di động và phá vỡ lưới cột/thẻ KPI/lề bên khi xuất PDF. Chỉ gắn class `print-break-after` cho các trang ít chữ chắc chắn nằm gọn trong 1 trang giấy như trang bìa hoặc từng slide, tránh tạo trang thừa 1–2 dòng khi trang văn bản tiếng Việt dài ra.)*
 
 ---
 
@@ -218,7 +226,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
      ```html
      <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
      ```
-   - Block math đặt trong `<div style="text-align: center; margin: 12px 0; break-inside: avoid;">\[ ... \]</div>`; chừa khoảng trắng quanh `<` và `>` trong LaTeX (`\( x < y \)`); **không** bọc LaTeX trong `<code>` hay `<pre>`.
+   - Block math không đánh số đặt trong `<div class="eq-main" style="margin: 12px 0; break-inside: avoid;">\[ ... \]</div>`; với phương trình có đánh số `(1)`, `(4.3)`, **BẮT BUỘC** tách số hiệu bằng `<div class="eq-row"><div class="eq-main">\[ ... \]</div><span class="eq-num">(1)</span></div>` (không nhồi `\qquad (1)` vào trong LaTeX để số phương trình luôn thẳng hàng sát mép phải và không đội thừa bề rộng công thức). Chừa khoảng trắng quanh `<` và `>` trong LaTeX (`\( x < y \)`); **không** bọc LaTeX trong `<code>` hay `<pre>`.
    - **KHÔNG** định nghĩa macro LaTeX (`\newcommand`, `\renewcommand`, `\def`, `\let`, `\newenvironment`...): viết công thức đầy đủ (vd `\mathbb{R}`, không đặt `\R`) — Auto-QA từ chối mọi định nghĩa macro, cùng các lệnh riêng của MathJax `\mmlToken`, `\bbox` (đóng khung công thức dùng `\boxed{...}`) và `\require`; khi câu văn nhắc tên một lệnh LaTeX (vd `\url`), đặt tên lệnh đó trong `<code>`.
 7. **Chuyển hóa sạch Tag trung gian & Liên kết `References`:**
    - Thay thế trọn vẹn mọi tag tạm từ `work\translated.md` (`<!-- p:N -->`, `<!-- cont -->`, `[HEADER]`, `[FOOTER]`, `[FIG:]`, `[FIG-LABELS]`, `[TBL-IMG:]`, `[DIAGRAM-A]`, `[CALLOUT]`, `[FN]`) bằng cấu trúc HTML/CSS tương ứng — **tuyệt đối không để sót tag thô trong `work\draft.html`**.
