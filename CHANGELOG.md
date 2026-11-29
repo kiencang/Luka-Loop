@@ -12,6 +12,9 @@ Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ 
   - Thống nhất phạm vi dùng dấu `,` thập phân cho cả văn xuôi, bảng biểu (`<table>`) và nhãn sơ đồ Nhóm A, đồng thời quy ước đổi dấu phẩy phân cách trong khoảng tin cậy/cặp tọa độ thành dấu `;` (`95% CI [0.42, 0.89]` → `khoảng tin cậy 95% [0,42; 0,89]`).
 - **Đồng bộ quy tắc cấm macro LaTeX và lệnh riêng của MathJax sang Pha 2 (`si_translation.md`):** bổ sung quy định không định nghĩa macro LaTeX (`\newcommand`, `\def`, `\let`, `\newenvironment`...), không dùng `\mmlToken`/`\bbox`/`\require` (đóng khung dùng `\boxed{...}`), và bọc tên lệnh LaTeX nhắc trong câu văn bằng backticks (`` `\url` ``) ngay từ bước tạo `work\translated.md` để tránh bị Auto-QA chặn lại ở Bước 4.
 
+### Fixed
+- **Sửa mâu thuẫn câu chữ về `<figcaption>` với dòng dịch nhãn ảnh (`fig-labels` / `[FIG-LABELS]`) trong `si_layout.md` và `si_academic_html.md`:** thống nhất điều kiện chỉ thêm `<figcaption>` khi bản gốc có chú thích hoặc khi ảnh có dòng dịch nhãn chữ trên hình, không tự bịa số hình hay chú thích.
+
 ## [1.1.50] - 2026-11-29
 ### Fixed
 - **Quy tắc font của chế độ giữ thiết kế tự mâu thuẫn với class `.cjk`:** `si_layout.md` Mục 2.1 cấm khai báo `font-family` nào ngoài `--font-sans`/`--font-mono`, nhưng bộ CSS bắt buộc ở Mục 2.4 lại có `.cjk` dùng font có chân (Noto Serif SC, Yu Mincho, SimSun). Nay:
