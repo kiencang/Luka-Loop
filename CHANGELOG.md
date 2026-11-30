@@ -2,6 +2,13 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.54] - 2026-11-30
+### Added
+- **Quy trình bảng thuật ngữ lũy tiến (`work\glossary.md`) cho tài liệu dài phải chia lô dịch (cả hai skill `pdf-to-html-vi` và `pdf-to-html-vi-layout`):**
+  - **Cơ chế mô phỏng dịch giả con người theo từng lô:** kích hoạt tự động khi tài liệu phải chia lô (`> 10 trang` ở `pdf-to-html-vi`, `> 6 trang` ở `pdf-to-html-vi-layout`; áp dụng cho cả PDF chuẩn lẫn PDF scan dài; tài liệu ngắn dịch 1 lần thì bỏ qua). Lô 1 đọc lướt để khởi tạo `work\glossary.md` rồi bám sát dịch; từ Lô 2 trở đi luôn đọc lại bảng hiện có, ghi nối dần thuật ngữ mới phát sinh (không sửa đè mục cũ) rồi mới dịch, và tự dọn sạch cùng thư mục `work\` ở Bước 4.
+  - **Tiêu chí chọn lọc tinh gọn trong `si_academic_html.md` và `si_translation.md` (Mục 3):** gồm *Quy tắc Vàng* tách thành 3 gạch đầu dòng rành mạch, 4 nhóm *Bắt buộc ghi*, 4 nhóm *Tuyệt đối không ghi* (kể cả thuật ngữ chỉ xuất hiện 1 lần đã được câu gốc giải thích ngay tại chỗ), định dạng 1 dòng tối giản `- <EN> → <VI dùng lại>` kèm nhãn thống nhất `[đã chú thích lần đầu]` (vế phải chỉ ghi dạng dùng lại sạch để tránh mở ngoặc lặp ở các lô sau) và ngân sách mềm (`15–35` mục cho Lô 1, `5–15` mục mới mỗi lô sau).
+  - **Đồng bộ bộ chuyển đổi & thông số kích thước:** bổ sung `work\glossary.md` vào quy ước `"ghi nối dần"` trong `.agents/adapters/antigravity.md` và `.agents/adapters/claude-code.md`; cập nhật thông số kích thước `si_academic_html.md` (`~294 dòng / ~41 KB`) và `si_translation.md` (`~156 dòng / ~29 KB`) trong hai tệp `SKILL.md`.
+
 ## [1.1.53] - 2026-11-29
 ### Added
 - **Bộ 4 tệp PDF kiểm chứng bảo toàn thiết kế thực tế (`demo/layout_benchmark/`):** bổ sung 4 tài liệu born-digital chuẩn khoa học–kỹ thuật (tổng 17 trang, phủ đủ cả 4 loại hình ảnh `raster`, `vector`, `hybrid` và `table_cell`) kèm bộ script tạo lại trong `demo/layout_benchmark/src/` (`build_all.py`, `common.py`, `doc01_ieee.py`–`doc04_landscape.py`) và tài liệu mô tả chi tiết trong `demo/README.md`:
