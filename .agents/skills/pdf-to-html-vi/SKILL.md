@@ -13,7 +13,7 @@ Quy trình 4 bước tự động hoàn toàn (người dùng **không cần gõ
 > **Môi trường agent:** Quy trình dưới đây viết trung lập, không gắn với agent cụ thể — các cụm "đọc tệp", "đọc trọn 1 lần", "đọc theo từng đoạn", "mở xem song song", "ghi nối dần" nghĩa là dùng công cụ tương ứng của agent đang chạy. **Nếu ngữ cảnh có khối `<user_information>` chứa `App Data Directory` / `Artifact Directory Path` (hoặc `appDataDir` ở bản cũ — môi trường Antigravity), đọc thêm [antigravity.md](../../adapters/antigravity.md) ngay trong lượt Bước 1** — tệp này mô tả cách lấy PDF người dùng tải lên khung chat, quy ước tên tệp tạm và cách ánh xạ sang công cụ của Antigravity.
 
 ## Bước 1: Tự động tách ảnh & tạo bản đồ `manifest.json`
-> **Tối ưu song song:** Ngay trong lượt thực thi Bước 1, chạy **đồng thời** lệnh tách ảnh dưới đây và đọc **trọn 1 lần** [si_academic_html.md](./si_academic_html.md) (tệp ngắn, ~291 dòng / ~41 KB — đọc toàn bộ trong một lần, không chia đoạn).
+> **Tối ưu song song:** Ngay trong lượt thực thi Bước 1, chạy **đồng thời** lệnh tách ảnh dưới đây và đọc **trọn 1 lần** [si_academic_html.md](./si_academic_html.md) (tệp ngắn, ~294 dòng / ~41 KB — đọc toàn bộ trong một lần, không chia đoạn).
 
 Chọn 1 trong 2 lệnh sau tùy cách người dùng cung cấp tệp PDF:
 
@@ -62,7 +62,7 @@ Viết file trung gian `work\draft.html` (bắt đầu `<!DOCTYPE html>`, kết 
 - **Comment HTML:** chỉ viết comment theo dạng chuẩn `<!-- nội dung -->`: mở bằng `<!--`, có nội dung ở giữa, đóng bằng đúng `-->`. Không viết comment rỗng dạng `<!-->` hay `<!--->`, và không đóng bằng `--!>`. Auto-QA ở Bước 4 sẽ từ chối các dạng này.
 - **Xử lý Tài liệu Khoa học Dài (`> 10 trang`) & Bảng thuật ngữ lũy tiến (`work\glossary.md`):** Chia theo từng mục/chương hoặc cụm `5–8` trang, ghi khung đầu `<head>` vào `work\draft.html` trước rồi ghi nối dần từng `<section>` đầy đủ trước khi đóng `</article></body></html>`. Để giữ nhất quán thuật ngữ xuyên suốt các lô (áp dụng cho cả PDF chuẩn lẫn PDF scan dài; tài liệu `<= 10 trang` dịch 1 lần thì bỏ qua):
   - *Lô 1:* Đọc lướt nội dung Lô 1 → tạo `work\glossary.md` theo đúng tiêu chí chọn lọc & định dạng trong Mục 3 của [si_academic_html.md](./si_academic_html.md) → bám sát bảng đó để dịch trọn Lô 1.
-  - *Từ Lô 2 trở đi:* Luôn **đọc lại `work\glossary.md`** → đọc lướt lô sắp dịch và **ghi nối dần** các thuật ngữ cốt lõi/viết tắt mới phát sinh (nếu có, không sửa đè mục cũ) → bám sát bảng vừa cập nhật để dịch trọn lô (không mở ngoặc giải thích lại các mục đã đánh dấu `[đã giải thích]`). Tệp `work\glossary.md` tự được dọn sạch cùng `work\` ở Bước 4.
+  - *Từ Lô 2 trở đi:* Luôn **đọc lại `work\glossary.md`** → đọc lướt lô sắp dịch và **ghi nối dần** các thuật ngữ cốt lõi/viết tắt mới phát sinh (nếu có, không sửa đè mục cũ) → bám sát bảng vừa cập nhật để dịch trọn lô (không mở ngoặc chú thích lại các mục đã đánh dấu `[đã chú thích lần đầu]`). Tệp `work\glossary.md` tự được dọn sạch cùng `work\` ở Bước 4.
   - **Thực hiện liên tục đủ mọi lô từ trang đầu tới trang cuối rồi chạy luôn Bước 4 xuất tệp; TUYỆT ĐỐI KHÔNG dừng lại giữa chừng để báo tiến độ hay hỏi xác nhận làm tiếp.**
 - Rà nhanh **Mục 5** của [si_academic_html.md](./si_academic_html.md) trước khi chạy Bước 4.
 
