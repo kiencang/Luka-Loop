@@ -111,7 +111,7 @@ python -X utf8 dev\ab_judge.py score AB5:LREX...
 - **Xuống dòng & mã hóa:** LF và UTF-8 cho mọi tệp văn bản (`.gitattributes`, `.editorconfig`); riêng `.cmd`/`.bat` dùng CRLF. Khi sửa tệp, giữ nguyên kiểu xuống dòng của tệp.
 - **Chỉ dẫn cho agent:**
   - `AGENTS.md` và `SKILL.md` viết trung lập theo hành động ("đọc trọn 1 lần", "mở xem song song", "ghi nối dần"), không ghi tên công cụ của một agent cụ thể.
-  - Chi tiết riêng của Antigravity chỉ đặt trong `.agents\adapters\antigravity.md`; riêng Claude Code trong `.agents\adapters\claude-code.md`.
+  - Chi tiết riêng của Antigravity chỉ đặt trong `.agents\adapters\antigravity.md`; riêng Claude Code trong `.agents\adapters\claude-code.md`; riêng OpenCode trong `.agents\adapters\opencode.md`.
   - `.claude\skills\` chỉ là lối vào: phần frontmatter (`name`, `description`) phải giống hệt skill gốc trong `.agents\skills\`.
   - Lệnh mẫu trong tài liệu bắt đầu đúng dạng `powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\<script>.ps1'` để khớp quy tắc cho phép trong `.claude\settings.json`.
   - Sau mọi thay đổi ở các tệp này, chạy `test_skill_contracts.py`: test đối chiếu tham số, giá trị mặc định, dòng stdout, liên kết và kích thước tệp SI với mã thật.

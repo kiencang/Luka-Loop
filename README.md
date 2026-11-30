@@ -1,7 +1,7 @@
 # Luka-Loop
 ![Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)](demo/demo-2.png)
 
-Công cụ AI Agent tự động dịch tài liệu PDF từ tiếng Anh sang tiếng Việt. Không yêu cầu cài thêm bất cứ phần mềm (ngoài công cụ này và phần mềm desktop Agent mà bạn hay dùng) hỗ trợ nào. Chỉ cần mở thư mục trên các agent như [Antigravity](https://antigravity.google/), [Claude Code](https://claude.com/product/claude-code) là bắt đầu dùng được ngay. Một số agent khác mà bạn có thể thử là [Cursor](https://cursor.com/) và [Goose](https://goose-docs.ai/).
+Công cụ AI Agent tự động dịch tài liệu PDF từ tiếng Anh sang tiếng Việt. Không yêu cầu cài thêm bất cứ phần mềm (ngoài công cụ này và phần mềm desktop Agent mà bạn hay dùng) hỗ trợ nào. Chỉ cần mở thư mục trên các agent như [Antigravity](https://antigravity.google/), [Claude Code](https://claude.com/product/claude-code), [OpenCode](https://opencode.ai/) là bắt đầu dùng được ngay. Một số agent khác mà bạn có thể thử là [Cursor](https://cursor.com/) và [Goose](https://goose-docs.ai/).
 
 - Định dạng đầu vào: PDF, và nên là PDF tiêu chuẩn dưới 50 trang (giới hạn an toàn tối đa **300 trang** và **1.000 hình** cho mỗi tệp PDF; với sách hoặc tài liệu dài hơn, hãy tách nhỏ theo chương/phần trước khi dịch). Với PDF scan ứng dụng vẫn dùng bình thường nhưng tốn thời gian hơn khá nhiều (nếu file scan nhiều ảnh chụp lồng bên trong, file tiêu chuẩn thì tách ảnh rất nhanh).
 - Định dạng đầu ra mặc định: Bản dịch tiếng Việt trả về ở cả 2 định dạng đồng thời là HTML và PDF. Định dạng HTML thường có kết quả hiển thị tốt hơn.
@@ -36,6 +36,13 @@ Ngoài Antigravity, bạn có thể dùng công cụ với **Claude Code** (tab 
 - Với PDF trên 10 trang, agent dựng ảnh từng cụm trang bằng `extract_assets.exe` có sẵn (PyMuPDF) để đọc, nên không cần cài thêm chương trình `pdftoppm` (poppler) mà công cụ đọc PDF của Claude Code đòi hỏi khi đọc theo cụm trang.
 - [`.claude/settings.json`](./.claude/settings.json) cho phép Claude Code chạy 3 script công cụ trong `tools\` mà không hỏi lại mỗi lần. Nếu muốn được hỏi trước mỗi lệnh, xóa các dòng trong `permissions.allow`.
 
+## Dùng với OpenCode
+Bạn cũng có thể mở thư mục `luka-loop` trong **[OpenCode](https://opencode.ai/)** trên Windows để dịch tài liệu:
+
+- **Đặt tệp PDF vào thư mục `input/`:** Khi bạn đính kèm tệp PDF vào khung chat, OpenCode chỉ đọc nội dung (văn bản và ảnh từng trang) đưa vào ngữ cảnh trò chuyện chứ không lưu tệp nhị phân `.pdf` gốc ra đĩa. Do bộ công cụ tách hình và đóng gói cần tệp PDF thật trên đĩa để xử lý, bạn hãy đặt tệp PDF vào thư mục `input/` của dự án trước khi dịch.
+- **Ra lệnh dịch:** Gõ yêu cầu kèm tên hoặc đường dẫn tệp, ví dụ `Dịch file input/bao-cao.pdf sang tiếng Việt.` (hoặc thêm `bảo toàn thiết kế/layout` nếu muốn giữ bố cục gốc).
+- Agent trong OpenCode sẽ tự động nhận diện môi trường, chạy các lệnh qua `pwsh` và nạp bộ chuyển đổi riêng [`.agents/adapters/opencode.md`](./.agents/adapters/opencode.md) mà không cần cấu hình thêm.
+
 ## Yêu cầu hệ thống
 - **Hệ điều hành:** Windows 10 hoặc Windows 11 **64-bit (x64)** *(bộ công cụ `extract_assets.exe` hiện biên dịch ở kiến trúc x64, chưa hỗ trợ Windows 32-bit), hầu hết các máy tính hiện nay trên thị trường đều là bản 64-bit*.
 - **PowerShell:** Hỗ trợ cả **Windows PowerShell 5.1** (có sẵn mặc định trên Windows 10/11) lẫn **PowerShell 7+** (`pwsh.exe`), không yêu cầu cấu hình thêm.
@@ -66,6 +73,7 @@ Công cụ này có thể được sử dụng cho mục đích nghiên cứu v�
 - [`.agents/skills/pdf-to-html-vi-layout/`](./.agents/skills/pdf-to-html-vi-layout/) — Skill tùy chọn `pdf-to-html-vi-layout` (kích hoạt khi yêu cầu bảo toàn thiết kế/layout) gồm quy trình tách pha tiết kiệm token ([`SKILL.md`](./.agents/skills/pdf-to-html-vi-layout/SKILL.md)), bộ quy chuẩn chuyên dịch ([`si_translation.md`](./.agents/skills/pdf-to-html-vi-layout/si_translation.md)) và bộ quy chuẩn thiết kế từng trang ([`si_layout.md`](./.agents/skills/pdf-to-html-vi-layout/si_layout.md)).
 - [`CLAUDE.md`](./CLAUDE.md), [`.claude/`](./.claude/) và [`.agents/adapters/claude-code.md`](./.agents/adapters/claude-code.md) — Hỗ trợ Claude Code: `CLAUDE.md` nạp `AGENTS.md` cùng bộ chuyển đổi riêng; `.claude/skills/` chỉ là lối vào trỏ tới skill gốc trong `.agents/skills/` (không sao chép quy trình); `.claude/settings.json` cho phép sẵn đúng 3 lệnh công cụ.
 - [`.agents/adapters/antigravity.md`](./.agents/adapters/antigravity.md) — Bộ chuyển đổi riêng cho Antigravity: gom mọi chi tiết phụ thuộc vào Antigravity (lấy PDF kéo-thả vào khung chat, tên tệp tạm, ánh xạ sang công cụ `read_file`...). `AGENTS.md` và các `SKILL.md` viết trung lập để có thể dùng với agent khác (Codex, Cursor...); khi Antigravity thay đổi cách vận hành, chỉ cần sửa tệp này.
+- [`.agents/adapters/opencode.md`](./.agents/adapters/opencode.md) — Bộ chuyển đổi riêng cho OpenCode: gom mọi chi tiết phụ thuộc vào OpenCode (nhận diện qua khối `<env>`, hướng dẫn đặt PDF vào `input\`, timeout cho lệnh xuất PDF, năng lực đọc trực tiếp PDF/ảnh của `read` và kỹ thuật nối dần bằng `edit`).
 - [`tools/`](./tools/) — Bộ công cụ thực thi portable (`extract_assets.exe`) cùng các script PowerShell bọc CLI mỏng:
   - [`extract_pdf_assets.ps1`](./tools/extract_pdf_assets.ps1) gọi `tools/extract_assets/extract_assets.exe` để phân giải tệp PDF (qua `-PdfPath` hoặc `-TranscriptPath`), tách ảnh/sơ đồ, xuất `manifest.json` và thu gọn tóm tắt trên stdout.
   - [`pdf_fallback_tools.ps1`](./tools/pdf_fallback_tools.ps1) gọi `tools/extract_assets/extract_assets.exe` (PyMuPDF) để render trang PDF scan và cắt khung ảnh theo JSON kèm auto-trim và kiểm tra giới hạn thư mục.
