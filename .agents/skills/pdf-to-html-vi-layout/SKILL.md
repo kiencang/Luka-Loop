@@ -15,7 +15,7 @@ Quy trình 4 bước tự động hoàn toàn (người dùng **không cần gõ
 ---
 
 ## Bước 1: Tách ảnh & Nạp Chỉ dẫn Chuyên Dịch (`si_translation.md`)
-> **Tối ưu token theo Pha (*Lazy Phase Loading*):** Ngay trong lượt Bước 1, chạy **đồng thời** lệnh tách ảnh dưới đây và **CHỈ đọc trọn 1 lần** [si_translation.md](./si_translation.md) (~149 dòng / ~26 KB — đọc toàn bộ trong một lần, không chia đoạn). **TUYỆT ĐỐI CHƯA đọc `si_layout.md` ở Bước 1** để giữ ngữ cảnh gọn nhẹ và giúp Agent dồn 100% sự tập trung cho chất lượng dịch thuật ở Bước 2.
+> **Tối ưu token theo Pha (*Lazy Phase Loading*):** Ngay trong lượt Bước 1, chạy **đồng thời** lệnh tách ảnh dưới đây và **CHỈ đọc trọn 1 lần** [si_translation.md](./si_translation.md) (~153 dòng / ~28 KB — đọc toàn bộ trong một lần, không chia đoạn). **TUYỆT ĐỐI CHƯA đọc `si_layout.md` ở Bước 1** để giữ ngữ cảnh gọn nhẹ và giúp Agent dồn 100% sự tập trung cho chất lượng dịch thuật ở Bước 2.
 
 Chọn 1 trong 2 lệnh sau tùy cách người dùng cung cấp tệp PDF:
 
@@ -56,7 +56,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
      `<!-- p:1 --> ... <!-- /p:1 -->`
    - Đánh dấu vị trí các thành phần bằng tag siêu gọn (`[FIG: fig_pX_Y.png]`, `[FIG-LABELS]`, `[TBL-IMG: fig_pX_Y.png]`, `[DIAGRAM-A]`, `[CALLOUT]`, `[HEADER]`, `[FOOTER]`, `[FN]`, bảng Markdown). **TUYỆT ĐỐI KHÔNG viết mô tả CSS, màu sắc hay pixel vào `work\translated.md`** (tránh đốt token vô ích vì Bước 3 nhìn thẳng PDF gốc + `box` `0..1`).
    - Áp dụng nghiêm ngặt quy tắc **dịch đầy đủ 100% nội dung** (mọi đoạn văn, phụ lục, bảng biểu và trọn vẹn `References` kèm DOI/URL — **tuyệt đối không tóm tắt hay rút gọn `...`**), xử lý **câu vắt qua ranh giới hai trang** (đặt thẻ `<!-- cont -->` vào ranh giới để đánh dấu) và **dịch súc tích cho các hộp/ô hẹp**.
-   - **Độ dài tài liệu:** Nếu `<= 6 trang`, ghi trọn 1 lần vào `work\translated.md`. Nếu `> 6 trang`, chia từng cụm `5–6` trang ghi nối dần vào `work\translated.md` — **thực hiện liên tục đủ mọi lô tới hết tài liệu rồi chuyển thẳng sang Bước 3; KHÔNG dừng lại giữa chừng để hỏi xác nhận làm tiếp.**
+   - **Độ dài tài liệu & Bảng thuật ngữ lũy tiến (`work\glossary.md`):** Nếu `<= 6 trang`, ghi trọn 1 lần vào `work\translated.md` (bỏ qua `work\glossary.md`). Nếu `> 6 trang`, chia từng cụm `5–6` trang ghi nối dần vào `work\translated.md` kết hợp bảng thuật ngữ lũy tiến (áp dụng cho cả PDF chuẩn lẫn PDF scan dài):
+     - *Lô 1:* Đọc lướt nội dung Lô 1 → tạo `work\glossary.md` theo đúng tiêu chí chọn lọc & định dạng trong Mục 3 của [si_translation.md](./si_translation.md) → bám sát bảng đó để dịch trọn Lô 1.
+     - *Từ Lô 2 trở đi:* Luôn **đọc lại `work\glossary.md`** → đọc lướt lô sắp dịch và **ghi nối dần** các thuật ngữ cốt lõi/viết tắt mới phát sinh (nếu có, không sửa đè mục cũ) → bám sát bảng vừa cập nhật để dịch trọn lô (không mở ngoặc giải thích lại các mục đã đánh dấu `[đã giải thích]`). Tệp `work\glossary.md` tự được dọn sạch cùng `work\` ở Bước 4.
+     - **Thực hiện liên tục đủ mọi lô tới hết tài liệu rồi chuyển thẳng sang Bước 3; KHÔNG dừng lại giữa chừng để hỏi xác nhận làm tiếp.**
 
 ---
 
@@ -74,7 +77,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
 ---
 
 ## Bước 4: Đóng gói bằng `-PreserveLayout`, Xuất PDF & Tự Dọn `work\` (`tools\html_packager.ps1`)
-Chạy **trực tiếp lệnh duy nhất** dưới đây (**KHÔNG mở đọc `tools\html_packager.ps1`**) với công tắc **`-PreserveLayout`** để nhúng Base64 (giữ nguyên 100% HTML/CSS do AI tạo, không bơm `reader_shell.html`), chạy Auto-QA bảo toàn thiết kế, xuất song song **`output\<tên_file_gốc>_layout_vi.html`** và **`output\<tên_file_gốc>_layout_vi.pdf`**, và tự động xóa sạch toàn bộ thư mục nháp `work\` (gồm cả `work\translated.md` và `work\draft.html`):
+Chạy **trực tiếp lệnh duy nhất** dưới đây (**KHÔNG mở đọc `tools\html_packager.ps1`**) với công tắc **`-PreserveLayout`** để nhúng Base64 (giữ nguyên 100% HTML/CSS do AI tạo, không bơm `reader_shell.html`), chạy Auto-QA bảo toàn thiết kế, xuất song song **`output\<tên_file_gốc>_layout_vi.html`** và **`output\<tên_file_gốc>_layout_vi.pdf`**, và tự động xóa sạch toàn bộ thư mục nháp `work\` (gồm cả `work\translated.md`, `work\glossary.md` và `work\draft.html`):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\html_packager.ps1' -Action EmbedImages -HtmlPath 'work\draft.html' -OutHtmlPath 'output\<tên_file_gốc>_layout_vi.html' -PreserveLayout -AlsoPdf -CleanDir 'work'

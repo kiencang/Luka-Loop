@@ -32,4 +32,4 @@ Người dùng đưa tệp PDF theo một trong hai cách; cả hai đều dùng
 | "đọc tệp", "đọc trọn 1 lần" (các tệp SI) | `Read` cả tệp — các tệp SI đều nhỏ hơn giới hạn một lần đọc của `Read` |
 | "đọc theo từng đoạn" (`manifest.json` lớn, `work\translated.md` dài) | `Read` với `offset`/`limit` |
 | "mở xem song song trong 1 lượt" các ảnh đã tách | Nhiều lệnh `Read` trong **cùng một lượt trả lời**, mỗi lệnh một đường dẫn ảnh cụ thể, không dùng ký tự đại diện `*` |
-| "ghi nối dần" vào `work\draft.html` / `work\translated.md` | Lô đầu: `Write` tạo tệp và đặt dòng đánh dấu `<!-- LUKA-CONTINUE -->` ngay trước phần đóng (`</article></body></html>` hoặc cuối tệp Markdown). Mỗi lô sau: `Edit` thay dòng đánh dấu bằng nội dung lô mới **kèm lại** dòng đánh dấu. Lô cuối: xóa dòng đánh dấu |
+| "ghi nối dần" vào `work\draft.html` / `work\translated.md` / `work\glossary.md` | Lô đầu: `Write` tạo tệp và đặt dòng đánh dấu `<!-- LUKA-CONTINUE -->` ngay trước phần đóng (`</article></body></html>` hoặc cuối tệp Markdown). Mỗi lô sau: `Edit` thay dòng đánh dấu bằng nội dung lô mới **kèm lại** dòng đánh dấu. Lô cuối: xóa dòng đánh dấu |
