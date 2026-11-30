@@ -1,7 +1,7 @@
 # Tài liệu Demo & Kiểm chứng Thủ công (`demo/`)
 
 > [!NOTE]
-> **Lưu ý về nguồn gốc tài liệu:** Các tệp PDF trong thư mục này (`Floral_Morphology_Demo.pdf`, `SI_Benchmark_Paper_Demo.pdf` và 4 tệp trong `demo/layout_benchmark/`) là **tài liệu demo mô phỏng do công nghệ AI lắp ráp** nhằm minh họa hình thức sách giáo trình, bài báo khoa học, báo cáo chính sách và slide kỹ thuật thực tế — **không phải ấn phẩm xuất bản gốc**. Riêng bộ 4 tệp trong `demo/layout_benchmark/` sử dụng các định luật, công thức giải tích, hằng số vật lý và trích dẫn kinh điển có thật trong sách giáo khoa và văn liệu bình duyệt để mô phỏng sát tài liệu kỹ thuật thực.
+> **Lưu ý về nguồn gốc tài liệu:** Các tệp PDF trong thư mục này (`Floral_Morphology_Demo.pdf`, `SI_Benchmark_Paper_Demo.pdf`, `Thermal_Battery_MPC_Paper_10p_Demo.pdf` và 4 tệp trong `demo/layout_benchmark/`) là **tài liệu demo mô phỏng do công nghệ AI lắp ráp** nhằm minh họa hình thức sách giáo trình, bài báo khoa học, báo cáo chính sách và slide kỹ thuật thực tế — **không phải ấn phẩm xuất bản gốc**. Riêng `Thermal_Battery_MPC_Paper_10p_Demo.pdf` và bộ 4 tệp trong `demo/layout_benchmark/` sử dụng các định luật, công thức giải tích, hằng số vật lý và trích dẫn kinh điển có thật trong sách giáo khoa và văn liệu bình duyệt để mô phỏng sát tài liệu kỹ thuật thực.
 >
 > Thư mục `demo/` dùng để **kiểm chứng thủ công với AI Agent** và **giới thiệu năng lực dịch thuật / bảo toàn thiết kế** của Luka-Loop, tách biệt hoàn toàn với bộ kiểm thử tự động trong [`tests/`](../tests/).
 
@@ -14,6 +14,8 @@
 | `demo-2.png` | Ảnh chụp đối chiếu bản gốc tiếng Anh và bản dịch tiếng Việt giữ bố cục dùng cho `README.md` ở gốc dự án. |
 | `SI_Benchmark_Paper_Demo.pdf` | Bài báo khoa học giả lập 3 trang A4 do AI tạo (font serif, bố cục 2 cột, 3 hình — mỗi trang 1 hình) nhằm thử thách thủ công các quy tắc trong bộ System Instructions (`pdf-to-html-vi` và `pdf-to-html-vi-layout`). |
 | `build_si_benchmark_pdf.py` | Script Python tạo lại `SI_Benchmark_Paper_Demo.pdf` (dùng khi cần tinh chỉnh hoặc bổ sung tình huống thử thách mới). |
+| `Thermal_Battery_MPC_Paper_10p_Demo.pdf` | Bài báo khoa học mô phỏng 10 trang A4 (2 cột chuẩn IEEE, 6 tác giả Nhật–Trung–Hàn kèm chữ gốc CJK, 5 hình gồm 2 `vector` + 2 `raster` + 1 `hybrid`, 3 bảng gộp ô `rowspan`/`colspan` tới 10 cột, 14 phương trình đánh số, `Algorithm 1`, `Theorem 1`) dùng để kiểm chứng dịch tài liệu dài kết hợp bảng thuật ngữ lũy tiến `work\glossary.md`. |
+| `build_thermal_battery_10p_demo.py` | Script Python tạo lại `Thermal_Battery_MPC_Paper_10p_Demo.pdf`. |
 | `layout_benchmark/` | Bộ 4 tệp PDF chuẩn (born-digital, 17 trang tổng cộng) chuyên kiểm chứng thủ công năng lực **bảo toàn thiết kế & bố cục** của chế độ `pdf-to-html-vi-layout` (xem chi tiết bên dưới). |
 | `layout_benchmark/src/` | Bộ script Python (`build_all.py`, `common.py`, `doc01_ieee.py`–`doc04_landscape.py`) tạo lại đồng loạt 4 tệp PDF trong `layout_benchmark/`. |
 
@@ -33,6 +35,9 @@ Yêu cầu Python 3.12+ (đã cài `matplotlib`, `numpy`, `pymupdf`) cùng Chrom
 ```powershell
 # Tạo lại bài báo kiểm chứng SI 3 trang
 python demo/build_si_benchmark_pdf.py
+
+# Tạo lại bài báo khoa học mô phỏng 10 trang (2 cột, 5 hình, CJK, bảng 10 cột)
+python demo/build_thermal_battery_10p_demo.py
 
 # Tạo lại đồng loạt 4 tệp PDF đánh giá bố cục trong demo/layout_benchmark/
 python demo/layout_benchmark/src/build_all.py
