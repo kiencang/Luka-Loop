@@ -2,6 +2,13 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.56] - 2026-12-01
+### Fixed
+- **Mục 3 trong `.agents/adapters/opencode.md` (kiểm chứng trên OpenCode 2.4.3):** ghi rõ `read` đọc trọn tệp PDF/ảnh trong một lần gọi (không cắt trang, bỏ qua `offset`/`limit`) và ngưỡng cứng `20 MiB` với thông báo `Media exceeds 20971520 byte ingestion limit` — gặp thông báo đó thì chuyển sang `RenderPages`, không kết luận tệp hỏng.
+- **Mục 3 trong `.agents/adapters/opencode.md` (kiểm chứng trên OpenCode 2.4.3, model không có PDF input):** `read` trên tệp `.pdf` báo `this model does not support pdf input` khi model chỉ có image input — ghi rõ đây là tín hiệu chuyển ngay sang `RenderPages` chứ không phải lỗi tệp và không được kết luận PDF rỗng; thêm nhánh model không có cả image input thì báo người dùng đổi model.
+- **Mục 1 trong `.agents/adapters/opencode.md` (kiểm chứng trên OpenCode 2.4.3):** bỏ khẳng định sai "agent không nhận được byte, đường dẫn hay tên tệp gốc". Ghi đúng hai dạng agent nhận được tùy model — có PDF input thì nhận nội dung nhưng không có đường dẫn; không có PDF input thì nhận ghi chú `Attached file:` kèm đường dẫn tuyệt đối nhưng không có nội dung — thêm bước dùng trực tiếp đường dẫn đó sau khi `Test-Path` (không cần chép vào `input\`), thêm quy tắc không kết luận tệp rỗng khi không nhận được cả hai, và nêu lý do cấm đọc `opencode.db` (dữ liệu phiên riêng tư, schema nội bộ). Đồng bộ câu hướng dẫn tương ứng ở mục *Dùng với OpenCode* trong `README.md`.
+- **Giới hạn `read` trong `.agents/adapters/opencode.md` (đo trên OpenCode 2.4.3):** ghi đủ hai ngưỡng 2.000 dòng và 50 KiB mỗi lần gọi (cắt trọn dòng, đọc tiếp bằng `offset`/`limit`), nêu mật độ chữ thật (bản dịch ~10 trang ≈ 66 KB nên bị cắt ở khoảng trang 8 dù chưa tới 2.000 dòng) và nhắc bỏ tiền tố số dòng khi dùng `oldString` của `edit`.
+
 ## [1.1.55] - 2026-11-30
 ### Added
 - **Bộ chuyển đổi cho OpenCode (`.agents/adapters/opencode.md`):** ghi rõ OpenCode không lưu tệp PDF đính kèm trong chat ra đĩa (agent chỉ nhận nội dung đã đọc, không có đường dẫn) nên phải đề nghị người dùng đặt tệp vào `input\` và không được đoán tệp thay thế; kèm cách chạy lệnh bằng `shell` (một lệnh mỗi lần gọi, `timeout` cho Bước 4), ghi nhận năng lực của `read` với PDF/ảnh (kèm giới hạn trần 2.000 dòng) và bảng ánh xạ `read`/`write`/`edit`/`glob` cho các thao tác "đọc theo đoạn", "mở xem song song", "ghi nối dần" (kể cả bước đọc lại `work\glossary.md` từ Lô 2). `AGENTS.md` đồng bộ dấu hiệu nhận diện môi trường OpenCode (`<env>` chứa `Working directory` / `Workspace root folder`) và liên kết tới bộ chuyển đổi này; `README.md` bổ sung mục hướng dẫn *Dùng với OpenCode*.
