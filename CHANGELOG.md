@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.55] - 2026-11-30
+### Added
+- **Bộ chuyển đổi cho OpenCode (`.agents/adapters/opencode.md`):** ghi rõ OpenCode không lưu tệp PDF đính kèm trong chat ra đĩa (agent chỉ nhận nội dung đã đọc, không có đường dẫn) nên phải đề nghị người dùng đặt tệp vào `input\` và không được đoán tệp thay thế; kèm cách chạy lệnh bằng `shell` (một lệnh mỗi lần gọi, `timeout` cho Bước 4), ghi nhận năng lực của `read` với PDF/ảnh (kèm giới hạn trần 2.000 dòng) và bảng ánh xạ `read`/`write`/`edit`/`glob` cho các thao tác "đọc theo đoạn", "mở xem song song", "ghi nối dần" (kể cả bước đọc lại `work\glossary.md` từ Lô 2). `AGENTS.md` đồng bộ dấu hiệu nhận diện môi trường OpenCode (`<env>` chứa `Working directory` / `Workspace root folder`) và liên kết tới bộ chuyển đổi này; `README.md` bổ sung mục hướng dẫn *Dùng với OpenCode*.
+
 ## [1.1.54] - 2026-11-30
 ### Added
 - **Quy trình bảng thuật ngữ lũy tiến (`work\glossary.md`) cho tài liệu dài phải chia lô dịch (cả hai skill `pdf-to-html-vi` và `pdf-to-html-vi-layout`):**
