@@ -25,7 +25,7 @@ CLAUDE_SKILLS_DIR = REPO_ROOT / ".claude" / "skills"
 CLAUDE_SETTINGS = REPO_ROOT / ".claude" / "settings.json"
 CLAUDE_POINTERS = sorted(CLAUDE_SKILLS_DIR.glob("*/SKILL.md"))
 INSTRUCTION_DOCS = [*GENERIC_DOCS, *sorted(ADAPTERS_DIR.glob("*.md")), CLAUDE_MD, *CLAUDE_POINTERS]
-WRAPPER_SCRIPTS = ("extract_pdf_assets.ps1", "pdf_fallback_tools.ps1", "html_packager.ps1")
+WRAPPER_SCRIPTS = ("extract_pdf_assets.ps1", "pdf_fallback_tools.ps1", "html_packager.ps1", "split_pdf_book.ps1")
 _CMD_PREFIX_RX = re.compile(r"powershell\.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\\([A-Za-z0-9_]+\.ps1)' ")
 SI_DOCS = sorted(SKILLS_DIR.glob("*/si_*.md"))
 PS_HOST_PARAMS = {"NoProfile", "ExecutionPolicy", "File", "Command", "NonInteractive"}
@@ -131,7 +131,7 @@ class TestSkillContracts(unittest.TestCase):
 
     def test_docs_present(self) -> None:
         self.assertGreaterEqual(len(INSTRUCTION_DOCS), 3, "AGENTS.md + at least two SKILL.md expected")
-        for script in ("extract_pdf_assets.ps1", "html_packager.ps1", "pdf_fallback_tools.ps1"):
+        for script in ("extract_pdf_assets.ps1", "html_packager.ps1", "pdf_fallback_tools.ps1", "split_pdf_book.ps1"):
             self.assertIn(script, self.scripts)
             self.assertTrue(self.scripts[script], f"could not parse param block of {script}")
 

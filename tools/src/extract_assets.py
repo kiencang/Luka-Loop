@@ -22,6 +22,7 @@ Dispatches all portable operations across dedicated modules:
       `pdf_export.py` (headless Edge/Chrome), `output_paths.py` (output naming & post-output cleanup)
   - `transcript.py`: Latest PDF attachment lookup in transcript.jsonl (Antigravity)
   - `manifest.py`: Compacted manifest stdout output (stdlib only, no project imports)
+  - `book_splitter.py`: Smart standard-PDF book splitter (`inspect-book`, `resolve-split`, `split-book`)
   - `path_guards.py`: Path safety, UNC/reparse-point guards, and safe cleanup
 
 Build target:
@@ -37,6 +38,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from book_splitter import DEFAULT_MAX_CHAPTER_PAGES, inspect_book, resolve_split, split_book
 from figure_detector import extract_images
 from image_ops import _optimize_image_bytes, crop_from_json, render_pages
 from packager import embed_images_and_package
@@ -87,6 +89,7 @@ _SCALE = _number_in_range(float, 0.5, 10.0, "--scale")
 _QUALITY = _number_in_range(int, 1, 100, "--quality")
 _MAX_WIDTH = _number_in_range(int, 0, 10000, "--max-width")
 _TIMEOUT = _number_in_range(int, 5, 600, "--timeout-seconds")
+_MAX_CHAPTER_PAGES = _number_in_range(int, 10, 1000, "--max-chapter-pages")
 
 
 # ------------------------------------------------------------------------------
@@ -196,6 +199,56 @@ def _run_html_to_pdf(args: argparse.Namespace) -> None:
     )
 
 
+def _add_inspect_book_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("pdf", type=Path)
+    ap.add_argument("--probe-pages", type=str, default="")
+    ap.add_argument("--max-chapter-pages", type=_MAX_CHAPTER_PAGES, default=DEFAULT_MAX_CHAPTER_PAGES)
+    ap.add_argument("--plan-out", type=str, default="")
+
+
+def _run_inspect_book(args: argparse.Namespace) -> None:
+    inspect_book(
+        args.pdf,
+        probe_pages=args.probe_pages,
+        max_chapter_pages=args.max_chapter_pages,
+        plan_out=args.plan_out,
+    )
+
+
+def _add_resolve_split_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("pdf", type=Path)
+    ap.add_argument("--spec", type=Path, required=True)
+    ap.add_argument("--max-chapter-pages", type=_MAX_CHAPTER_PAGES, default=DEFAULT_MAX_CHAPTER_PAGES)
+    ap.add_argument("--plan-out", type=str, default="")
+
+
+def _run_resolve_split(args: argparse.Namespace) -> None:
+    resolve_split(
+        args.pdf,
+        args.spec,
+        max_chapter_pages=args.max_chapter_pages,
+        plan_out=args.plan_out,
+    )
+
+
+def _add_split_book_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("pdf", type=Path)
+    ap.add_argument("--spec", type=Path, required=True)
+    ap.add_argument("--out-dir", type=str, default="book-split")
+    ap.add_argument("--max-chapter-pages", type=_MAX_CHAPTER_PAGES, default=DEFAULT_MAX_CHAPTER_PAGES)
+    ap.add_argument("--clean-dir", type=str, default="")
+
+
+def _run_split_book(args: argparse.Namespace) -> None:
+    split_book(
+        args.pdf,
+        args.spec,
+        out_dir=args.out_dir,
+        max_chapter_pages=args.max_chapter_pages,
+        clean_dir=args.clean_dir,
+    )
+
+
 # mode -> (parser description, argument declarations, operation); the first entry is the default mode.
 _MODES: dict[
     str,
@@ -221,6 +274,21 @@ _MODES: dict[
         "Convert self-contained HTML to PDF via headless Edge/Chrome",
         _add_html_to_pdf_args,
         _run_html_to_pdf,
+    ),
+    "inspect-book": (
+        "Inspect a standard PDF book in input/ for bookmarks or printed TOC text",
+        _add_inspect_book_args,
+        _run_inspect_book,
+    ),
+    "resolve-split": (
+        "Resolve AI-parsed TOC entries to exact PDF pages via offset + title DP alignment",
+        _add_resolve_split_args,
+        _run_resolve_split,
+    ),
+    "split-book": (
+        "Split a standard PDF book into book-split/ with 100% page conservation",
+        _add_split_book_args,
+        _run_split_book,
     ),
 }
 

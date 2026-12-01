@@ -1000,6 +1000,95 @@ try {
         Assert-True ($rBombRen.ExitCode -ne 0 -and $rBombRen.Output -match '301 pages, exceeding the 300-page safety limit') "RenderPages should block >300-page PDF: $($rBombRen.Output)"
         Assert-True (-not (Test-Path -LiteralPath $bombPagesOut)) 'bomb_pages must not be created'
     }
+
+    Invoke-TestCase 'split_pdf_book.ps1 InspectBook, ResolveSplit, SplitBook and path confinement via extract_assets.exe' {
+        $splitPs1 = Join-Path $toolsDir 'split_pdf_book.ps1'
+        $spRoot = Join-Path $tmpRoot 'split_ws'
+        $spInput = Join-Path $spRoot 'input'
+        $spWork = Join-Path $spRoot 'work'
+        [void][System.IO.Directory]::CreateDirectory($spInput)
+        [void][System.IO.Directory]::CreateDirectory($spWork)
+
+        # Build a clean 4-page born-digital PDF (p1 TOC, p2 Ch1, p3-4 Ch2) purely in PowerShell (zero Python)
+        $bookPdf = Join-Path $spInput 'mini_book.pdf'
+        $pageStreams = @(
+            "BT /F1 18 Tf 60 740 Td (Table of Contents) Tj 0 -30 Td /F1 11 Tf (Chapter 1 Foundations .............. 1) Tj 0 -18 Td (Chapter 2 Methods .................. 2) Tj ET",
+            "BT /F1 18 Tf 60 740 Td (Chapter 1 Foundations) Tj 0 -30 Td /F1 10 Tf (This chapter introduces the main principles and mathematical context of the textbook in clear detail.) Tj 220 -660 Td (1) Tj ET",
+            "BT /F1 18 Tf 60 740 Td (Chapter 2 Methods) Tj 0 -30 Td /F1 10 Tf (This chapter presents experimental procedures and data calibration strategies used across all laboratories.) Tj 220 -660 Td (2) Tj ET",
+            "BT /F1 10 Tf 60 740 Td (Continued discussion of Chapter 2 verification protocols, reproducibility checks, and concluding remarks.) Tj 220 -690 Td (3) Tj ET"
+        )
+        $sbPdf = New-Object System.Text.StringBuilder
+        [void]$sbPdf.Append("%PDF-1.4`n")
+        $pdfOffsets = New-Object 'System.Collections.Generic.List[int]'
+        $pdfObjs = @(
+            "1 0 obj`n<< /Type /Catalog /Pages 2 0 R >>`nendobj`n",
+            "2 0 obj`n<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>`nendobj`n",
+            "3 0 obj`n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`nendobj`n"
+        )
+        for ($pi = 0; $pi -lt $pageStreams.Count; $pi++) {
+            $pageObjNum = 4 + ($pi * 2)
+            $contentObjNum = $pageObjNum + 1
+            $st = $pageStreams[$pi]
+            $pdfObjs += "$pageObjNum 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents $contentObjNum 0 R >>`nendobj`n"
+            $pdfObjs += "$contentObjNum 0 obj`n<< /Length $($st.Length) >>`nstream`n$st`nendstream`nendobj`n"
+        }
+        foreach ($po in $pdfObjs) {
+            [void]$pdfOffsets.Add($sbPdf.Length)
+            [void]$sbPdf.Append($po)
+        }
+        $spXref = $sbPdf.Length
+        [void]$sbPdf.Append("xref`n0 $($pdfObjs.Count + 1)`n0000000000 65535 f `n")
+        foreach ($pOff in $pdfOffsets) {
+            [void]$sbPdf.Append(("{0:D10} 00000 n `n" -f $pOff))
+        }
+        [void]$sbPdf.Append("trailer`n<< /Size $($pdfObjs.Count + 1) /Root 1 0 R >>`nstartxref`n$spXref`n%%EOF`n")
+        [System.IO.File]::WriteAllBytes($bookPdf, [System.Text.Encoding]::ASCII.GetBytes($sbPdf.ToString()))
+
+        Push-Location $spRoot
+        try {
+            # 1. InspectBook (Tier 1 printed TOC)
+            $rInsp = Invoke-CliPs1 $splitPs1 @('-Action', 'InspectBook', '-PdfPath', 'input\mini_book.pdf')
+            Assert-Equal 0 $rInsp.ExitCode "InspectBook failed: $($rInsp.Output)"
+            Assert-True ($rInsp.Output -match '=== BOOK INSPECT JSON START ===') "Missing inspect JSON marker: $($rInsp.Output)"
+            Assert-True ($rInsp.Output -match 'tier1_printed_toc') "Expected Tier 1 printed TOC: $($rInsp.Output)"
+
+            # 2. ResolveSplit with -PlanOut writing directly inside work\
+            $tocSpec = Join-Path $spWork 'toc.json'
+            $planSpec = Join-Path $spWork 'plan.json'
+            $tocJson = '{"toc_pages":[1],"entries":[{"label":"Chapter 1","title":"Foundations","printed_page":1,"level":1},{"label":"Chapter 2","title":"Methods","printed_page":2,"level":1}]}'
+            [System.IO.File]::WriteAllText($tocSpec, $tocJson, (New-Object System.Text.UTF8Encoding($false)))
+            $rRes = Invoke-CliPs1 $splitPs1 @('-Action', 'ResolveSplit', '-PdfPath', 'input\mini_book.pdf', '-SpecJson', 'work\toc.json', '-PlanOut', 'work\plan.json')
+            Assert-Equal 0 $rRes.ExitCode "ResolveSplit failed: $($rRes.Output)"
+            Assert-True ($rRes.Output -match 'Wrote split plan ->') "Missing Wrote split plan line: $($rRes.Output)"
+            Assert-True ($rRes.Output -match 'Resolved split boundaries ->') "Missing resolve line: $($rRes.Output)"
+            Assert-True ($rRes.Output -match '=== BOOK RESOLVE JSON START ===') "Missing resolve JSON marker: $($rRes.Output)"
+            Assert-True (Test-Path -LiteralPath $planSpec) 'ResolveSplit -PlanOut should create work\plan.json'
+
+            # 3. SplitBook using auto-written work\plan.json with 100% conservation and -CleanDir work
+            $rSpl = Invoke-CliPs1 $splitPs1 @('-Action', 'SplitBook', '-PdfPath', 'input\mini_book.pdf', '-SpecJson', 'work\plan.json', '-OutDir', 'book-split', '-CleanDir', 'work')
+            Assert-Equal 0 $rSpl.ExitCode "SplitBook failed: $($rSpl.Output)"
+            Assert-True ($rSpl.Output -match '\[SPLIT QA PASS\] Parts: 3 \| Total pages: 4/4') "Unexpected split QA output: $($rSpl.Output)"
+            Assert-True ($rSpl.Output -match 'Split book into ->') "Missing split summary: $($rSpl.Output)"
+            Assert-True (-not (Test-Path -LiteralPath $spWork)) 'work dir should be cleaned after SplitBook'
+            $splitFiles = @(Get-ChildItem -LiteralPath (Join-Path $spRoot 'book-split\mini_book') -Filter '*.pdf')
+            Assert-Equal 3 $splitFiles.Count 'Expected 3 split PDFs in book-split\mini_book'
+
+            # 4. Path confinement negatives (PDF outside input\, PlanOut outside work\, OutDir outside book-split\)
+            $rOutPdf = Invoke-CliPs1 $splitPs1 @('-Action', 'InspectBook', '-PdfPath', $samplePdf)
+            Assert-True ($rOutPdf.ExitCode -ne 0 -and $rOutPdf.Output -match "outside 'input\\'") "Should block PDF outside input\: $($rOutPdf.Output)"
+
+            $rBadPlan = Invoke-CliPs1 $splitPs1 @('-Action', 'InspectBook', '-PdfPath', 'input\mini_book.pdf', '-PlanOut', 'output\escape.json')
+            Assert-True ($rBadPlan.ExitCode -ne 0 -and $rBadPlan.Output -match "outside 'work\\'") "Should block PlanOut outside work\: $($rBadPlan.Output)"
+
+            [void][System.IO.Directory]::CreateDirectory($spWork)
+            $planJson = '{"parts":[{"name":"00_front_matter","title":"Front Matter","start_page":1,"end_page":1},{"name":"01_foundations","title":"Foundations","start_page":2,"end_page":2},{"name":"02_methods","title":"Methods","start_page":3,"end_page":4}]}'
+            [System.IO.File]::WriteAllText($planSpec, $planJson, (New-Object System.Text.UTF8Encoding($false)))
+            $rBadOut = Invoke-CliPs1 $splitPs1 @('-Action', 'SplitBook', '-PdfPath', 'input\mini_book.pdf', '-SpecJson', 'work\plan.json', '-OutDir', 'output')
+            Assert-True ($rBadOut.ExitCode -ne 0 -and $rBadOut.Output -match "outside 'book-split\\'") "Should block OutDir outside book-split\: $($rBadOut.Output)"
+        } finally {
+            Pop-Location
+        }
+    }
 } finally {
     Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

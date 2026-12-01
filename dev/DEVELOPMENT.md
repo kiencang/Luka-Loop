@@ -11,7 +11,7 @@ Tệp này dành cho người và AI agent khi **phát triển, sửa lỗi ho�
 ## Cấu trúc mã
 
 - `tools\src\` — mã nguồn Python của `extract_assets.exe`:
-  - `extract_assets.py`: điểm vào CLI, phân luồng theo `--mode` (`extract`, `render-pages`, `crop-json`, `embed-images`, `html-to-pdf`).
+  - `extract_assets.py`: điểm vào CLI, phân luồng theo `--mode` (`extract`, `render-pages`, `crop-json`, `embed-images`, `html-to-pdf`, `inspect-book`, `resolve-split`, `split-book`).
   - `figure_detector\` (package): tách hình/sơ đồ theo bố cục (pipeline 6 pha, ngưỡng gom trong `DetectorConfig`). Phân tầng — mỗi module chỉ import từ module đứng trước: `model` (proxy `pymupdf` nạp trễ, `DetectorConfig`, regex chú thích, dataclass) → `geometry`, `main_text` (chấm điểm khối văn bản chính, chỉ import `model`) → `text` (Pha 1) → `caption_match` (khớp chú thích, dùng chung cho Pha 2–6) → `raster` (Pha 2) → `vector` (Pha 3) → `captions` (Pha 4) → `merge` (Pha 5) → `running_heads` (tiêu đề chạy/số trang lặp lại trên cả tài liệu, chỉ import `model`) → `pipeline` (chạy Pha 1–5 cho một trang, nhận tiêu đề chạy của trang đó) → `extract` (Pha 6, `extract_images`). `__init__.py` giữ nguyên các tên công khai cũ.
     - **Quy tắc phân loại cụm vector (Pha 3, `vector.py`):** `_evaluate_vector_cluster` áp lần lượt các quy tắc trong `_VECTOR_CLUSTER_RULES`; quy tắc đầu tiên trả về `FilterDecision` thắng, không quy tắc nào loại thì giữ cụm. Mỗi quy tắc là một hàm `_reject_<lý_do>(f)` nhận `_ClusterFeatures` (các đặc trưng tính lười bằng `cached_property`, nên phần nặng như `get_text`/`find_tables` chỉ chạy khi có quy tắc cần) và tự nêu đủ điều kiện của mình (kể cả "không có raster", "không có chú thích hình"). Thêm quy tắc mới: viết hàm `_reject_...`, chèn vào đúng vị trí trong `_VECTOR_CLUSTER_RULES` (thứ tự quyết định lý do thắng), cập nhật `test_rule_order_is_unchanged` và thêm ca thử trong `tests\test_vector_rules.py`; nếu kết quả tách hình đổi có chủ đích, sinh lại golden và xem kỹ diff.
   - `image_ops.py`: render trang, cắt ảnh theo JSON, tối ưu ảnh, cùng các trần an toàn (`MAX_PDF_PAGES = 300`, `MAX_EXTRACTED_FIGURES = 1000`; các script `dev\` chấm sách dày truyền `max_pages=0, max_figures=0` vào `extract_images` / `render_pages` để bỏ giới hạn).
@@ -24,6 +24,7 @@ Tệp này dành cho người và AI agent khi **phát triển, sửa lỗi ho�
     - `output_paths.py`: làm sạch tên tệp đầu ra, đánh số `_2`/`_3`, dọn `work\` sau khi đã có đầu ra.
   - `transcript.py`: tìm PDF đính kèm mới nhất trong `transcript.jsonl` (Antigravity `-TranscriptPath`).
   - `manifest.py`: in bản rút gọn `manifest.json` ra stdout (chỉ dùng thư viện chuẩn, không import module nào khác của dự án — bộ tách hình không phụ thuộc bộ đóng gói).
+  - `book_splitter.py`: chia sách PDF tiêu chuẩn trong `input\` sang `book-split\<tên_sách>\` (3 tầng: Bookmark `get_toc()`, dò Mục lục in + căn chỉnh offset/tiêu đề DP, fallback tiêu đề; tự chia nhỏ chương `> 100` trang và kiểm tra bảo toàn 100% số trang).
   - `path_guards.py`: kiểm tra an toàn đường dẫn (UNC, NTFS ADS, symlink/junction, tên thiết bị Windows), dọn `work\` an toàn.
 - `tools\*.ps1` — wrapper PowerShell mỏng chuyển tiếp tham số vào exe; `tools\_path_guards.ps1` là tiện ích dùng chung.
 - `tools\extract_assets\` — kết quả build (không đưa vào git; gói phát hành do CI build).

@@ -1,0 +1,669 @@
+"""Comprehensive tests for smart standard-PDF book splitting (`tools/src/book_splitter.py`)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = REPO_ROOT / "tools" / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+import pymupdf  # noqa: E402
+
+import book_splitter as bs  # noqa: E402
+
+
+def _add_text_page(
+    doc: pymupdf.Document,
+    *,
+    header: str = "",
+    footer: str = "",
+    heading: str = "",
+    subheading: str = "",
+    body: str = "",
+    heading_size: float = 18.0,
+    body_size: float = 10.5,
+) -> None:
+    page = doc.new_page(width=595, height=842)
+    if header:
+        page.insert_text((50, 42), header, fontsize=9.0, fontname="helv")
+    y = 110.0
+    if heading:
+        for line in heading.splitlines():
+            page.insert_text((60, y), line, fontsize=heading_size, fontname="hebo")
+            y += heading_size * 1.35
+        y += 10.0
+    if subheading:
+        page.insert_text((60, y), subheading, fontsize=13.5, fontname="hebo")
+        y += 22.0
+    body_text = body or (
+        "This textbook paragraph explains core physical and mathematical principles in sufficient detail "
+        "to represent realistic born-digital body copy across standard academic publications."
+    )
+    rect = pymupdf.Rect(60, y, 535, 760)
+    page.insert_textbox(rect, body_text, fontsize=body_size, fontname="helv")
+    if footer:
+        page.insert_text((285, 810), footer, fontsize=9.5, fontname="helv")
+
+
+def _make_tier0_book(pdf_path: Path) -> None:
+    """34-page book with Front Matter (1-6), 3 Chapters (7-30), References (31-34) + native bookmarks."""
+    doc = pymupdf.open()
+    for p in range(1, 7):
+        _add_text_page(
+            doc,
+            heading=("Title Page" if p == 1 else "Preface" if p == 3 else ""),
+            footer=f"i{p}" if p > 1 else "",
+        )
+    chapters = [
+        (7, "Chapter 1: Foundations"),
+        (19, "Chapter 2: Sensing Methods"),
+        (25, "Chapter 3: Control Loops"),
+        (31, "References"),
+    ]
+    chap_map = dict(chapters)
+    for p in range(7, 35):
+        _add_text_page(
+            doc,
+            heading=chap_map.get(p, ""),
+            footer="" if p in chap_map else str(p - 6),
+        )
+    toc = [
+        [1, "Preface", 3],
+        [1, "Chapter 1: Foundations", 7],
+        [2, "1.1 Basic Principles", 10],
+        [1, "Chapter 2: Sensing Methods", 19],
+        [1, "Chapter 3: Control Loops", 25],
+        [1, "References", 31],
+    ]
+    doc.set_toc(toc)
+    doc.save(str(pdf_path))
+    doc.close()
+
+
+def _make_tier1_book(pdf_path: Path, *, shift_at_ch3: int = 0) -> None:
+    """Book with NO embedded bookmarks, printed TOC on p.3-4, hidden chapter-opener page numbers, optional mid-book offset shift."""
+    doc = pymupdf.open()
+    # Front matter p.1-6 (offset = +6 initially)
+    _add_text_page(doc, heading="Applied Microfluidics Textbook")
+    _add_text_page(doc, heading="Copyright and Acknowledgements")
+    toc_p3 = (
+        "Chapter 1  Introduction to Fluidics .................. 1\n"
+        "Chapter 2  Thermal Acoustic Calibration ............. 11\n"
+        "Chapter 3  State Space Estimation ................... 21\n"
+        "Appendix A  Calibration Tables ...................... 31\n"
+    )
+    _add_text_page(doc, heading="Table of Contents", body=toc_p3, body_size=11.0)
+    toc_p4 = (
+        "References .......................................... 37\n"
+        "Index ............................................... 41\n"
+    )
+    _add_text_page(doc, heading="Contents (continued)", body=toc_p4, body_size=11.0)
+    _add_text_page(doc, heading="Preface", footer="v")
+    _add_text_page(doc, heading="Notation", footer="vi")
+
+    # Body: printed 1..44
+    # Chapter starts at printed 1, 11, 21, 31, 37, 41
+    openers = {
+        1: "Chapter 1\nIntroduction to Fluidics",
+        11: "Chapter 2\nThermal Acoustic Calibration",
+        21: "Chapter 3\nState Space Estimation",
+        31: "Appendix A\nCalibration Tables",
+        37: "References",
+        41: "Index",
+    }
+    for printed in range(1, 45):
+        if shift_at_ch3 and printed == 21:
+            # Insert unnumbered color plate pages right before Chapter 3!
+            for pl in range(shift_at_ch3):
+                _add_text_page(doc, heading="", body=f"Unnumbered Color Plate {pl + 1} illustration notes.")
+        is_opener = printed in openers
+        _add_text_page(
+            doc,
+            header="" if is_opener else "Applied Microfluidics",
+            heading=openers.get(printed, ""),
+            # Deliberately hide page number on EVERY chapter opener!
+            footer="" if is_opener else str(printed),
+        )
+    doc.save(str(pdf_path))
+    doc.close()
+
+
+def _make_long_chapter_book(pdf_path: Path) -> None:
+    """Book with Chapter 2 = 130 pages (has level-2 subsections) and Chapter 3 = 215 pages (headings only)."""
+    doc = pymupdf.open()
+    # Front matter: 1..5
+    for _ in range(5):
+        _add_text_page(doc, heading="Front Matter")
+    # Ch 1: 6..20 (15 pages)
+    for i in range(15):
+        _add_text_page(doc, heading="Chapter 1: Overview" if i == 0 else "", footer=str(i + 1))
+    # Ch 2: 21..150 (130 pages), subsections at 21, 55, 86, 120
+    sub_pages = {21: "2.1 Models", 55: "2.2 Discretization", 86: "2.3 Stability Analysis", 120: "2.4 Benchmarks"}
+    for p in range(21, 151):
+        _add_text_page(
+            doc,
+            heading="Chapter 2: Numerical Methods" if p == 21 else "",
+            subheading=sub_pages.get(p, ""),
+            footer=str(p - 5),
+        )
+    # Ch 3: 151..365 (215 pages), NO TOC subsections, only prominent headings near p.220 and p.295
+    heading_pages = {222: "3.2 Large-Scale Solvers", 294: "3.3 Hardware Acceleration"}
+    for p in range(151, 366):
+        _add_text_page(
+            doc,
+            heading="Chapter 3: Industrial Applications" if p == 151 else heading_pages.get(p, ""),
+            heading_size=18.0 if p == 151 else 15.0,
+            footer=str(p - 5),
+        )
+    # Back matter: 366..375 (10 pages)
+    for p in range(366, 376):
+        _add_text_page(doc, heading="Index" if p == 366 else "", footer=str(p - 5))
+
+    toc = [
+        [1, "Chapter 1: Overview", 6],
+        [1, "Chapter 2: Numerical Methods", 21],
+        [2, "2.1 Models", 21],
+        [2, "2.2 Discretization", 55],
+        [2, "2.3 Stability Analysis", 86],
+        [2, "2.4 Benchmarks", 120],
+        [1, "Chapter 3: Industrial Applications", 151],
+        [1, "Index", 366],
+    ]
+    doc.set_toc(toc)
+    doc.save(str(pdf_path))
+    doc.close()
+
+
+def _make_chapter_numbered_book(pdf_path: Path) -> None:
+    """Book with chapter-based page numbers ('1-1', '2-1', '3-1') instead of continuous integers."""
+    doc = pymupdf.open()
+    _add_text_page(doc, heading="Technical Manual")
+    _add_text_page(
+        doc,
+        heading="Table of Contents",
+        body=(
+            "Chapter 1  Installation Guide ................ 1-1\n"
+            "Chapter 2  Calibration Procedure ............. 2-1\n"
+            "Chapter 3  Troubleshooting ................... 3-1\n"
+        ),
+    )
+    specs = [
+        (1, "Chapter 1: Installation Guide", 6),
+        (2, "Chapter 2: Calibration Procedure", 6),
+        (3, "Chapter 3: Troubleshooting", 6),
+    ]
+    for ch_no, title, count in specs:
+        for i in range(1, count + 1):
+            _add_text_page(doc, heading=title if i == 1 else "", footer=f"{ch_no}-{i}")
+    doc.save(str(pdf_path))
+    doc.close()
+
+
+def _make_scanned_pdf(pdf_path: Path, pages: int = 12) -> None:
+    """Image-only PDF with zero text layer."""
+    doc = pymupdf.open()
+    for _ in range(pages):
+        page = doc.new_page(width=595, height=842)
+        page.draw_rect(pymupdf.Rect(50, 50, 545, 792), color=(0.2, 0.2, 0.2), fill=(0.95, 0.95, 0.95))
+    doc.save(str(pdf_path))
+    doc.close()
+
+
+class TestBookSplitter(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "input").mkdir()
+        (self.root / "work").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_tier0_bookmarks_and_100pct_conservation_and_autonumber(self) -> None:
+        pdf = self.root / "input" / "handbook.pdf"
+        _make_tier0_book(pdf)
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier0_bookmarks")
+        self.assertFalse(info["needs_confirmation"])
+        plan = info["suggested_plan"]
+        self.assertEqual(plan[0]["name"], "00_front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 6))
+        self.assertEqual(plan[-1]["role"], "back_matter")
+        self.assertEqual((plan[-1]["start_page"], plan[-1]["end_page"]), (31, 34))
+        self.assertEqual(sum(p["pages"] for p in plan), 34)
+
+        spec = self.root / "work" / "split_plan.json"
+        spec.write_text(json.dumps({"parts": plan}), encoding="utf-8")
+
+        out_root = self.root / "book-split"
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            res1 = bs.split_book(
+                pdf,
+                spec,
+                out_dir=out_root,
+                clean_dir=str(self.root / "work"),
+                repo_root=self.root,
+            )
+        self.assertIn("[SPLIT QA PASS]", buf2.getvalue())
+        self.assertEqual(res1["total_pages"], 34)
+        self.assertEqual(len(res1["parts"]), 5)
+        self.assertFalse((self.root / "work").exists())
+
+        # Verify actual page counts of written PDFs sum to 34 and rebased bookmarks work
+        page_sum = 0
+        for part in res1["parts"]:
+            with pymupdf.open(part["path"]) as sub:
+                page_sum += len(sub)
+                if "foundations" in part["file"]:
+                    sub_toc = sub.get_toc()
+                    self.assertTrue(any("1.1 Basic Principles" in item[1] and item[2] == 4 for item in sub_toc))
+        self.assertEqual(page_sum, 34)
+
+        # Second split must auto-number to handbook_2 without overwriting
+        (self.root / "work").mkdir()
+        spec.write_text(json.dumps({"parts": plan}), encoding="utf-8")
+        buf3 = io.StringIO()
+        with contextlib.redirect_stdout(buf3):
+            res2 = bs.split_book(pdf, spec, out_dir=out_root, repo_root=self.root)
+        self.assertIn("Output collision avoided; auto-numbered ->", buf3.getvalue())
+        self.assertTrue(Path(res2["out_dir"]).name.endswith("_2"))
+
+    def test_tier1_printed_toc_hidden_opener_numbers_resolve_high_confidence(self) -> None:
+        pdf = self.root / "input" / "microfluidics.pdf"
+        _make_tier1_book(pdf, shift_at_ch3=0)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        self.assertEqual(info["toc_pages"], [3, 4])
+
+        entries = [
+            {"label": "Chapter 1", "title": "Introduction to Fluidics", "printed_page": 1, "level": 1},
+            {"label": "Chapter 2", "title": "Thermal Acoustic Calibration", "printed_page": 11, "level": 1},
+            {"label": "Chapter 3", "title": "State Space Estimation", "printed_page": 21, "level": 1},
+            {"label": "Appendix A", "title": "Calibration Tables", "printed_page": 31, "level": 1},
+            {"label": "References", "title": "References", "printed_page": 37, "level": 1},
+            {"label": "Index", "title": "Index", "printed_page": 41, "level": 1},
+        ]
+        toc_json = self.root / "work" / "toc.json"
+        toc_json.write_text(json.dumps({"toc_pages": info["toc_pages"], "entries": entries}), encoding="utf-8")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            resolved = bs.resolve_split(pdf, toc_json, repo_root=self.root)
+        self.assertEqual(resolved["offset_model"]["global_offset"], 6)
+        self.assertFalse(resolved["needs_confirmation"])
+        self.assertEqual(resolved["confidence_summary"]["low"], 0)
+        got_pages = [r["pdf_page"] for r in resolved["resolved_entries"]]
+        self.assertEqual(got_pages, [7, 17, 27, 37, 43, 47])
+        self.assertEqual(sum(p["pages"] for p in resolved["suggested_plan"]), 50)
+        self.assertEqual(resolved["suggested_plan"][0]["role"], "front_matter")
+        self.assertEqual(resolved["suggested_plan"][0]["end_page"], 6)
+
+    def test_tier1_mid_book_offset_shift_resolved_accurately(self) -> None:
+        pdf = self.root / "input" / "shifted.pdf"
+        _make_tier1_book(pdf, shift_at_ch3=2)
+
+        entries = [
+            {"label": "Chapter 1", "title": "Introduction to Fluidics", "printed_page": 1, "level": 1},
+            {"label": "Chapter 2", "title": "Thermal Acoustic Calibration", "printed_page": 11, "level": 1},
+            {"label": "Chapter 3", "title": "State Space Estimation", "printed_page": 21, "level": 1},
+            {"label": "Appendix A", "title": "Calibration Tables", "printed_page": 31, "level": 1},
+            {"label": "References", "title": "References", "printed_page": 37, "level": 1},
+            {"label": "Index", "title": "Index", "printed_page": 41, "level": 1},
+        ]
+        toc_json = self.root / "work" / "toc_shift.json"
+        toc_json.write_text(json.dumps({"toc_pages": [3, 4], "entries": entries}), encoding="utf-8")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            resolved = bs.resolve_split(pdf, toc_json, repo_root=self.root)
+        got_pages = [r["pdf_page"] for r in resolved["resolved_entries"]]
+        # Pages 1..20 have offset +6 (Ch1=7, Ch2=17); 2 plates inserted before Ch3 shift Ch3+ to offset +8
+        self.assertEqual(got_pages, [7, 17, 29, 39, 45, 49])
+        self.assertEqual(resolved["confidence_summary"]["low"], 0)
+
+    def test_auto_subdivide_chapters_over_100_pages_subsections_and_headings(self) -> None:
+        pdf = self.root / "input" / "mega_book.pdf"
+        _make_long_chapter_book(pdf)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, max_chapter_pages=100, repo_root=self.root)
+        plan = info["suggested_plan"]
+        self.assertEqual(sum(p["pages"] for p in plan), 375)
+        # Every single part must be <= 100 pages
+        for part in plan:
+            self.assertLessEqual(part["pages"], 100, f"Part exceeded 100p: {part}")
+        # Ch 2 (21..150, 130p) should split cleanly at subsection 2.3 (p.86)!
+        ch2_parts = [p for p in plan if "numerical_methods" in p["name"]]
+        self.assertEqual(len(ch2_parts), 2)
+        self.assertEqual((ch2_parts[0]["start_page"], ch2_parts[0]["end_page"]), (21, 85))
+        self.assertEqual((ch2_parts[1]["start_page"], ch2_parts[1]["end_page"]), (86, 150))
+        self.assertEqual(ch2_parts[1]["split_basis"], "subsection")
+        # Ch 3 (151..365, 215p) must split into 3 parts (ceil(215/100)=3) at headings near 222 and 294!
+        ch3_parts = [p for p in plan if "industrial_applications" in p["name"]]
+        self.assertEqual(len(ch3_parts), 3)
+        self.assertEqual(ch3_parts[1]["start_page"], 222)
+        self.assertEqual(ch3_parts[2]["start_page"], 294)
+
+    def test_non_continuous_chapter_page_numbers_fallback(self) -> None:
+        pdf = self.root / "input" / "manual.pdf"
+        _make_chapter_numbered_book(pdf)
+        entries = [
+            {"label": "Chapter 1", "title": "Installation Guide", "printed_page": "1-1", "level": 1},
+            {"label": "Chapter 2", "title": "Calibration Procedure", "printed_page": "2-1", "level": 1},
+            {"label": "Chapter 3", "title": "Troubleshooting", "printed_page": "3-1", "level": 1},
+        ]
+        toc_json = self.root / "work" / "toc_manual.json"
+        toc_json.write_text(json.dumps({"toc_pages": [2], "entries": entries}), encoding="utf-8")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            resolved = bs.resolve_split(pdf, toc_json, repo_root=self.root)
+        got_pages = [r["pdf_page"] for r in resolved["resolved_entries"]]
+        self.assertEqual(got_pages, [3, 9, 15])
+        self.assertEqual(resolved["confidence_summary"]["high"], 3)
+
+    def test_low_confidence_emits_bounded_verification_snippets(self) -> None:
+        pdf = self.root / "input" / "ambiguous.pdf"
+        _make_tier1_book(pdf)
+        entries = [
+            {"label": "Chapter 1", "title": "Introduction to Fluidics", "printed_page": 1, "level": 1},
+            {"label": "Chapter 2", "title": "Totally Missing Unrelated Title XYZ", "printed_page": None, "level": 1},
+            {"label": "Chapter 3", "title": "State Space Estimation", "printed_page": 21, "level": 1},
+        ]
+        toc_json = self.root / "work" / "toc_ambig.json"
+        toc_json.write_text(json.dumps({"toc_pages": [3, 4], "entries": entries}), encoding="utf-8")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            resolved = bs.resolve_split(pdf, toc_json, repo_root=self.root)
+        self.assertTrue(resolved["needs_confirmation"])
+        self.assertGreaterEqual(resolved["confidence_summary"]["low"], 1)
+        self.assertTrue(resolved["verification_snippets"])
+        for sn in resolved["verification_snippets"]:
+            self.assertLessEqual(len(sn["candidates"]), bs.MAX_SNIPPET_CANDIDATES)
+            for c in sn["candidates"]:
+                self.assertLessEqual(len(c["excerpt"]), bs.MAX_SNIPPET_CHARS + 3)
+
+    def test_part_divider_absorbed_into_following_chapter(self) -> None:
+        primaries = [
+            {"title": "Part I: Theory", "pdf_page": 10},
+            {"title": "Chapter 1: Basics", "pdf_page": 11},
+            {"title": "Chapter 2: Practice", "pdf_page": 30},
+        ]
+        plan = bs._build_split_plan(50, primaries, [])
+        self.assertEqual(plan[0]["name"], "00_front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 9))
+        # Part I (p.10) absorbed at start of Chapter 1 (p.10..29), 0 pages lost!
+        self.assertEqual((plan[1]["start_page"], plan[1]["end_page"]), (10, 29))
+        self.assertIn("basics", plan[1]["name"])
+        self.assertEqual((plan[2]["start_page"], plan[2]["end_page"]), (30, 50))
+        self.assertEqual(sum(p["pages"] for p in plan), 50)
+
+    def test_scanned_pdf_rejected_early(self) -> None:
+        pdf = self.root / "input" / "scanned.pdf"
+        _make_scanned_pdf(pdf)
+        with self.assertRaises(ValueError) as ctx:
+            bs.inspect_book(pdf, repo_root=self.root)
+        self.assertIn("SCANNED_PDF", str(ctx.exception))
+
+    def test_page_conservation_rejects_gaps_overlaps_and_missing_ends(self) -> None:
+        pdf = self.root / "input" / "handbook.pdf"
+        _make_tier0_book(pdf)
+        out_root = self.root / "book-split"
+
+        bad_plans = [
+            # Missing front matter (starts at 7 instead of 1)
+            [{"name": "ch1", "start_page": 7, "end_page": 34}],
+            # Gap between 10 and 12
+            [{"name": "p1", "start_page": 1, "end_page": 10}, {"name": "p2", "start_page": 12, "end_page": 34}],
+            # Overlap at page 10
+            [{"name": "p1", "start_page": 1, "end_page": 10}, {"name": "p2", "start_page": 10, "end_page": 34}],
+            # Missing back matter (ends at 30 instead of 34)
+            [{"name": "p1", "start_page": 1, "end_page": 30}],
+        ]
+        for idx, bp in enumerate(bad_plans):
+            spec = self.root / "work" / f"bad_{idx}.json"
+            spec.write_text(json.dumps({"parts": bp}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bs.split_book(pdf, spec, out_dir=out_root, repo_root=self.root)
+
+    def test_path_confinement_and_filename_sanitization(self) -> None:
+        # Reject PDF outside input/
+        outside = self.root / "outside.pdf"
+        _make_tier0_book(outside)
+        with self.assertRaises(ValueError):
+            bs.inspect_book(outside, repo_root=self.root)
+
+        # Reject non-PDF inside input/
+        txt = self.root / "input" / "not_a_pdf.txt"
+        txt.write_text("hello", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            bs.inspect_book(txt, repo_root=self.root)
+
+        # Reject OutDir outside book-split/
+        pdf = self.root / "input" / "safe.pdf"
+        _make_tier0_book(pdf)
+        spec = self.root / "work" / "ok.json"
+        spec.write_text(json.dumps({"parts": [{"name": "CON", "start_page": 1, "end_page": 34}]}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            bs.split_book(pdf, spec, out_dir=self.root / "output", repo_root=self.root)
+
+        # Windows reserved chapter name 'CON' must be safely sanitized inside book-split/
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = bs.split_book(pdf, spec, out_dir=self.root / "book-split", repo_root=self.root)
+        self.assertEqual(len(res["parts"]), 1)
+        self.assertTrue(Path(res["parts"][0]["path"]).is_file())
+
+    def test_probe_pages_respects_hard_cap(self) -> None:
+        pdf = self.root / "input" / "handbook.pdf"
+        _make_tier0_book(pdf)
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, probe_pages="1-34", repo_root=self.root)
+        self.assertEqual(info["mode"], "probe_pages")
+        self.assertEqual(len(info["toc_pages"]), bs.MAX_PROBE_PAGES)
+        self.assertTrue(info["toc_pages_truncated"])
+
+    def test_null_byte_bookmark_sanitization_compact_tier0_and_plan_out(self) -> None:
+        pdf = self.root / "input" / "noisy_toc.pdf"
+        doc = pymupdf.open()
+        for p in range(1, 41):
+            _add_text_page(doc, heading=f"Page {p}", footer=str(p))
+        toc = [
+            [1, "Preface\x00\x00\x00", 2],
+            [1, "Chapter 1: Foundations\x00\x00", 6],
+            [2, "1.1 Intro\x00", 7],
+            [2, "Key Terms\x00", 14],
+            [2, "Review Questions\x00", 15],
+            [1, "Chapter 2: Applications\x00", 18],
+            [2, "2.1 Practice", 19],
+            [2, "Key Terms", 28],
+            [1, "Answer Key\x00\x00", 34],
+        ]
+        doc.set_toc(toc)
+        doc.save(str(pdf))
+        doc.close()
+
+        plan_file = self.root / "work" / "auto_plan.json"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            info = bs.inspect_book(pdf, plan_out=plan_file, repo_root=self.root)
+
+        self.assertIn("Wrote split plan ->", buf.getvalue())
+        self.assertNotIn("\x00", buf.getvalue())
+        self.assertTrue(plan_file.is_file())
+        saved = json.loads(plan_file.read_text(encoding="utf-8"))
+        self.assertEqual(saved["parts"], info["suggested_plan"])
+        # Compact Tier 0 stdout emits primary bookmarks only (no noisy level-2 Key Terms)
+        self.assertTrue(all(b["level"] == 1 for b in info["bookmarks"]))
+        self.assertEqual(info["subsection_bookmarks_count"], 5)
+        self.assertEqual(info["suggested_plan"][-1]["role"], "back_matter")
+
+        # Negative guards: reject -PlanOut outside work\ or non-.json
+        with self.assertRaises(ValueError):
+            bs.inspect_book(pdf, plan_out=self.root / "output" / "bad.json", repo_root=self.root)
+        with self.assertRaises(ValueError):
+            bs.inspect_book(pdf, plan_out=self.root / "work" / "bad.txt", repo_root=self.root)
+
+    def test_bare_roman_part_detection_positive_and_negative_guards(self) -> None:
+        # Positive: LaTeX-style bare Roman Parts I & II wrapping >=8p-avg chapters + lvl1 Solutions/Index
+        latex_entries = [
+            {"level": 1, "title": "Preface", "pdf_page": 5},
+            {"level": 1, "title": "Introduction", "pdf_page": 8},
+            {"level": 1, "title": "I Fundamentals", "pdf_page": 13},
+            {"level": 2, "title": "Sets", "pdf_page": 15},
+            {"level": 2, "title": "Logic", "pdf_page": 35},
+            {"level": 2, "title": "Counting", "pdf_page": 55},
+            {"level": 1, "title": "II Methods of Proof", "pdf_page": 79},
+            {"level": 2, "title": "Direct Proof", "pdf_page": 81},
+            {"level": 2, "title": "Contrapositive", "pdf_page": 101},
+            {"level": 2, "title": "Induction", "pdf_page": 121},
+            {"level": 1, "title": "Solutions", "pdf_page": 145},
+            {"level": 1, "title": "Index", "pdf_page": 175},
+        ]
+        self.assertEqual(bs._choose_primary_level(latex_entries, total_pages=185), 2)
+        primaries, _ = bs._extract_primary_and_subs(latex_entries, 2)
+        plan = bs._build_split_plan(
+            185,
+            primaries,
+            [],
+            page_label_hints={
+                "has_page_labels": True,
+                "has_non_arabic_prefix": True,
+                "arabic_start_pdf_page": 13,
+                "arabic_start_printed": 1,
+            },
+        )
+        # Front matter p.1-12; Part I (p.13-14) absorbed into Sets (p.13-34); Part II (p.79-80) into Direct Proof
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 12))
+        self.assertEqual((plan[1]["start_page"], plan[1]["end_page"]), (13, 34))
+        self.assertIn("sets", plan[1]["name"])
+        direct = [p for p in plan if "direct_proof" in p["name"]][0]
+        self.assertEqual((direct["start_page"], direct["end_page"]), (79, 100))
+        # Solutions and Index at lvl1 must be preserved as back_matter
+        self.assertEqual(plan[-2]["role"], "back_matter")
+        self.assertIn("solutions", plan[-2]["name"])
+        self.assertEqual(plan[-1]["role"], "back_matter")
+        self.assertIn("index", plan[-1]["name"])
+        self.assertEqual(sum(p["pages"] for p in plan), 185)
+
+        # Negative guard 1: single "I Remember" chapter (no II) must NOT promote to level 2
+        memoir_entries = [
+            {"level": 1, "title": "I Remember Youth", "pdf_page": 5},
+            {"level": 2, "title": "Early Days", "pdf_page": 6},
+            {"level": 2, "title": "School Years", "pdf_page": 18},
+            {"level": 1, "title": "Moving Abroad", "pdf_page": 35},
+            {"level": 2, "title": "Arrival", "pdf_page": 36},
+            {"level": 2, "title": "New Work", "pdf_page": 50},
+            {"level": 1, "title": "Looking Back", "pdf_page": 70},
+            {"level": 2, "title": "Reflections", "pdf_page": 71},
+        ]
+        self.assertEqual(bs._choose_primary_level(memoir_entries, total_pages=90), 1)
+
+        # Negative guard 2: bare Roman I & II with short 3-page subsections (< 8p avg) must NOT promote
+        short_sub_entries = [
+            {"level": 1, "title": "I First Essay", "pdf_page": 5},
+            {"level": 2, "title": "Section A", "pdf_page": 6},
+            {"level": 2, "title": "Section B", "pdf_page": 9},
+            {"level": 2, "title": "Section C", "pdf_page": 12},
+            {"level": 1, "title": "II Second Essay", "pdf_page": 16},
+            {"level": 2, "title": "Section D", "pdf_page": 17},
+            {"level": 2, "title": "Section E", "pdf_page": 20},
+            {"level": 2, "title": "Section F", "pdf_page": 23},
+        ]
+        self.assertEqual(bs._choose_primary_level(short_sub_entries, total_pages=30), 1)
+
+    def test_page_labels_roman_prefix_folding_and_chapter1_guard(self) -> None:
+        # Positive: fold Roman-prefixed front-matter entries before Arabic 1 into 00_front_matter
+        entries = [
+            {"title": "List of boxes", "pdf_page": 3},
+            {"title": "Introduction to the fourth edition", "pdf_page": 5},
+            {"title": "Chapter 1: Main issues", "pdf_page": 8},
+            {"title": "Chapter 2: Theory", "pdf_page": 24},
+            {"title": "Answer Key", "pdf_page": 45},
+        ]
+        hints = {
+            "has_page_labels": True,
+            "has_non_arabic_prefix": True,
+            "arabic_start_pdf_page": 8,
+            "arabic_start_printed": 1,
+        }
+        plan = bs._build_split_plan(60, entries, [], page_label_hints=hints)
+        self.assertEqual(plan[0]["name"], "00_front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 7))
+        self.assertIn("chapter_1", plan[1]["name"])
+        self.assertEqual(plan[-1]["role"], "back_matter")
+
+        # Negative guard: never swallow an explicit Chapter 1 even if placed before Arabic page 1
+        early_ch1 = [
+            {"title": "Preface", "pdf_page": 2},
+            {"title": "Chapter 1: Early Start", "pdf_page": 6},
+            {"title": "Chapter 2: Core", "pdf_page": 20},
+        ]
+        plan2 = bs._build_split_plan(60, early_ch1, [], page_label_hints=hints)
+        self.assertEqual((plan2[0]["start_page"], plan2[0]["end_page"]), (1, 5))
+        self.assertEqual(plan2[1]["start_page"], 6)
+        self.assertIn("chapter_1", plan2[1]["name"])
+
+    def test_visual_y_aligned_split_column_toc_and_list_of_figures_guard(self) -> None:
+        pdf = self.root / "input" / "split_col_toc.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Title Page")
+        _add_text_page(doc, heading="Copyright")
+
+        # Page 3: Real Contents page with right-aligned page numbers in SEPARATE text runs (no dots!)
+        # AND an entry "List of figures and tables   iv" right below "Contents"
+        p_toc = doc.new_page(width=595, height=842)
+        p_toc.insert_text((60, 80), "Contents", fontsize=18.0, fontname="hebo")
+        toc_rows = [
+            ("List of figures and tables", "iv"),
+            ("Acknowledgements", "v"),
+            ("Chapter 1 Foundations of Analysis", "1"),
+            ("Chapter 2 Measure and Integration", "15"),
+            ("Chapter 3 Hilbert Spaces", "29"),
+            ("Chapter 4 Spectral Operators", "43"),
+            ("Chapter 5 Boundary Value Problems", "57"),
+            ("References", "71"),
+            ("Index", "79"),
+        ]
+        y = 125.0
+        for left, right in toc_rows:
+            p_toc.insert_text((60, y), left, fontsize=11.0, fontname="helv")
+            p_toc.insert_text((510, y), right, fontsize=11.0, fontname="helv")
+            y += 22.0
+
+        # Page 4: Real List of figures and tables (heading with NO trailing page) -> must NOT be picked!
+        p_lof = doc.new_page(width=595, height=842)
+        p_lof.insert_text((60, 80), "List of figures and tables", fontsize=16.0, fontname="hebo")
+        y = 125.0
+        for idx in range(1, 7):
+            p_lof.insert_text((60, y), f"Figure {idx}.1 Schematic overview", fontsize=10.5, fontname="helv")
+            p_lof.insert_text((510, y), str(idx * 8), fontsize=10.5, fontname="helv")
+            y += 22.0
+
+        # Body pages so scan check passes cleanly
+        for i in range(1, 20):
+            _add_text_page(doc, heading=f"Chapter {i}" if i in (1, 15) else "", footer=str(i))
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        self.assertEqual(info["toc_pages"], [3])
+        toc_txt = info["toc_pages_text"][0]["text"]
+        self.assertIn("Chapter 1 Foundations of Analysis   1", toc_txt)
+        self.assertIn("List of figures and tables   iv", toc_txt)
+
+
+if __name__ == "__main__":
+    unittest.main()

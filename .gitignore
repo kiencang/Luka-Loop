@@ -1,6 +1,7 @@
 input/*
 !input/.gitkeep
 output/
+book-split/
 work/
 tools/extract_assets/
 dist/

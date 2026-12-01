@@ -83,14 +83,19 @@ def find_next_available_index(candidate_paths: list[Path]) -> int:
         idx += 1
 
 
-def clean_dir_after_outputs(clean_dir: str, protected_paths: list[Path]) -> None:
+def clean_dir_after_outputs(
+    clean_dir: str,
+    protected_paths: list[Path],
+    *,
+    repo_root: Path | None = None,
+) -> None:
     """Clean `clean_dir` once outputs exist, warning instead of failing so agents never re-run packaging.
 
     `clean_dir` was already validated before any output was written; a failure here (e.g. a junction
     planted mid-run) must not turn a finished run into a reported failure that creates `_2` duplicates.
     """
     try:
-        safe_clean_dir(clean_dir, protected_paths=protected_paths)
+        safe_clean_dir(clean_dir, protected_paths=protected_paths, repo_root=repo_root)
     except (ValueError, OSError) as exc:
         reason = " ".join(str(exc).split())
         print(f"WARNING: Skipped cleaning temp directory; outputs are complete | Reason: {reason}", file=sys.stderr)
