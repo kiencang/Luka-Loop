@@ -8,7 +8,7 @@ Công cụ AI Agent tự động dịch tài liệu PDF từ tiếng Anh sang ti
 
 PS: Nếu file PDF của bạn chủ yếu là các file scan, hoặc có các hình phức tạp hơn mà phiên bản này không xử lý được, bạn có thể tham khảo bản Max Luka Loop sử dụng công nghệ tách hình mạnh hơn: https://github.com/kiencang/Max-Luka-Loop (PS: Nó mạnh hơn trên các file scan, nhưng nếu là file PDF tiêu chuẩn, thường phiên bản nhỏ gọn lại tốt hơn đáng kể).
 
-## Cách dùng
+## Hướng dẫn chung
 Rất đơn giản, bạn tải trực tiếp gói dựng sẵn mới nhất tại đây:
 
 - **Tải bản mới nhất:** [luka-loop-win-x64.zip](https://github.com/kiencang/Luka-Loop/releases/latest/download/luka-loop-win-x64.zip)
@@ -16,11 +16,12 @@ Rất đơn giản, bạn tải trực tiếp gói dựng sẵn mới nhất t�
 
 Sau đó giải nén file zip đó ở bất kỳ thư mục làm việc nào mà bạn muốn. Khi giải nén, nhớ chọn tùy chọn `Extract Here`, mở thư mục `luka-loop` vừa giải nén thấy ngay file có tên `AGENTS.md` nghĩa là bạn đã giải nén thành công (nếu thích, bạn có thể đổi tên thư mục `luka-loop` sang tên khác cũng không vấn đề gì). PS: Nếu giải nén theo kiểu `Extract to` sẽ tạo thành 2 thư mục lồng nhau và sẽ không dùng được, nên bạn nhớ dùng `Extract Here` nhé! 
 
+## Dùng với Antigravity
 Phần khó nhất đã xong! Giờ để dùng công cụ dịch, bạn chỉ việc vào Antigravity, chọn `Workspace > Create Project > Add Folder`, rồi bạn thêm thư mục vừa giải nén xong là OK.
 
-Giờ thì bạn chỉ việc tải file PDF vào khung chat rồi gõ câu lệnh kiểu như `Dịch tài liệu sang tiếng Việt.` là agent Gemini sẽ tiến hành dịch, và gửi kết quả về ở cả 2 định dạng HTML và PDF. 
+Giờ thì bạn chỉ việc tải file PDF vào khung chat rồi gõ câu lệnh kiểu như `Dịch sang tiếng Việt.` là agent Gemini sẽ tiến hành dịch, và gửi kết quả về ở cả 2 định dạng HTML và PDF. 
 
-Nếu muốn bản dịch **giữ sát bố cục/thiết kế gốc** của từng trang của PDF (sách, tạp chí, tài liệu nhiều cột...), hãy nêu rõ trong yêu cầu (ví dụ: `Dịch tài liệu sang tiếng Việt và bảo toàn thiết kế/layout.`). Lưu ý là với cách dịch yêu cầu bố cục giống bản gốc sẽ tiêu tốn token hơn đáng kể, khoảng gần gấp đôi so với kiểu mặc định, vì thế bạn chỉ nên dùng khi cần thiết.
+Nếu muốn bản dịch **giữ sát bố cục/thiết kế gốc** của từng trang của PDF (sách, tạp chí, tài liệu nhiều cột...), hãy nêu rõ trong yêu cầu (ví dụ: `Dịch sang tiếng Việt, giữ định dạng.`). Lưu ý là với cách dịch yêu cầu bố cục giống bản gốc sẽ tiêu tốn token hơn đáng kể, khoảng gần gấp đôi so với kiểu mặc định, vì thế bạn chỉ nên dùng khi cần thiết.
 
 Dung lượng file: Nếu bạn tải file lên từ khung chat, giới hạn của Antigravity là 10MB, trường hợp bạn có file lớn hơn, bạn nên đặt vào thư mục `input` của chương trình này.
 
@@ -37,7 +38,7 @@ Ngoài Antigravity, bạn có thể dùng công cụ với **Claude Code** (tab 
 - [`.claude/settings.json`](./.claude/settings.json) cho phép Claude Code chạy 3 script công cụ trong `tools\` mà không hỏi lại mỗi lần. Nếu muốn được hỏi trước mỗi lệnh, xóa các dòng trong `permissions.allow`.
 
 ## Dùng với OpenCode
-Bạn cũng có thể mở thư mục `luka-loop` trong **[OpenCode](https://opencode.ai/)** trên Windows để dịch tài liệu:
+Bạn cũng có thể mở thư mục `luka-loop` trong **OpenCode** trên Windows để dịch tài liệu:
 
 - **Đặt tệp PDF vào thư mục `input/`:** OpenCode nhúng nội dung tệp đính kèm vào bản ghi phiên trò chuyện, không chép tệp `.pdf` gốc vào dự án. Bộ công cụ tách hình và đóng gói cần tệp thật trên đĩa, nên hãy đặt tệp PDF vào thư mục `input/` của dự án trước khi dịch. (Nếu model đang dùng không có PDF input, tin nhắn có thể kèm đường dẫn tới tệp gốc để agent dùng trực tiếp.)
 - **Ra lệnh dịch:** Gõ yêu cầu kèm tên hoặc đường dẫn tệp, ví dụ `Dịch file input/bao-cao.pdf sang tiếng Việt.` (hoặc thêm `bảo toàn thiết kế/layout` nếu muốn giữ bố cục gốc).
