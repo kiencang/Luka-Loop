@@ -2,6 +2,14 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.57] - 2026-12-01
+### Changed
+- **Chuẩn hóa bộ thẻ mở–đóng thống nhất cho tệp trung gian `work\translated.md` & lồng `[FIG-LABELS]` vào trong `[FIG]` (skill `pdf-to-html-vi-layout`):**
+  - Mọi thẻ bọc nội dung trong `.agents/skills/pdf-to-html-vi-layout/si_translation.md` (`[HEADER]`, `[FOOTER]`, `[FIG: ...]`, `[FIG-LABELS]`, `[DIAGRAM-A]`, `[CALLOUT]`, `[FN]`) đều bắt buộc dùng cặp mở–đóng `[TAG] ... [/TAG]` (hỗ trợ cả 1 dòng lẫn nhiều dòng); chỉ 2 thẻ chèn vị trí không bọc văn bản (`[TBL-IMG: ...]` và `<!-- cont -->`) là thẻ đơn.
+  - Quy định đặt `[FIG-LABELS] ... [/FIG-LABELS]` lồng bên trong `[FIG: ...] ... [/FIG]` (ngay sau chú thích, hoặc làm nội dung duy nhất khi ảnh không có chú thích gốc) để ánh xạ 1–1 sang `<figure><img><figcaption>...<span class="fig-labels">...</span></figcaption></figure>` ở Bước 3, kèm ví dụ cấu trúc đầy đủ trong Mục 4 của `si_translation.md`.
+  - Đồng bộ quy tắc thẻ mở–đóng, danh sách chốt chặn rà sót thẻ thô và thông số kích thước `si_translation.md` (`~165 dòng / ~30 KB`) sang `.agents/skills/pdf-to-html-vi-layout/SKILL.md` và `.agents/skills/pdf-to-html-vi-layout/si_layout.md`.
+- **Tinh gọn hướng dẫn sử dụng trong `README.md`:** tách mục *Hướng dẫn chung* và *Dùng với Antigravity*, rút gọn câu lệnh mẫu và đồng bộ phần *Dùng với OpenCode*.
+
 ## [1.1.56] - 2026-12-01
 ### Fixed
 - **Mục 3 trong `.agents/adapters/opencode.md` (kiểm chứng trên OpenCode 2.4.3):** ghi rõ `read` đọc trọn tệp PDF/ảnh trong một lần gọi (không cắt trang, bỏ qua `offset`/`limit`) và ngưỡng cứng `20 MiB` với thông báo `Media exceeds 20971520 byte ingestion limit` — gặp thông báo đó thì chuyển sang `RenderPages`, không kết luận tệp hỏng.
