@@ -2,6 +2,18 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.58] - 2026-12-01
+### Added
+- **Skill chia sách PDF tiêu chuẩn thông minh (`split-pdf-book`):**
+  - Kích hoạt khi người dùng yêu cầu *"chia sách"*, *"tách sách"*, *"tách chương"*, *"chia file PDF"*, *"split book"*… đối với sách PDF tiêu chuẩn (có lớp văn bản) đặt trong `input\`, xuất kết quả gọn vào thư mục riêng `book-split\<tên_sách>\` (tự động đánh số `_2`, `_3`… nếu chia lại, không ghi đè). Từ chối sớm PDF scan thuần ảnh (`SCANNED_PDF`) và áp trần an toàn tối đa `3.000` trang/sách.
+  - **Chiến lược 3 tầng tự động (`tools/src/book_splitter.py`, `tools/src/extract_assets.py`, `tools/split_pdf_book.ps1`):**
+    - *Tầng 0 (Bookmark điện tử):* kiểm định tính hợp lệ của `doc.get_toc()`, làm sạch byte `\u0000`/ký tự điều khiển, rút gọn stdout theo cấp chương chính (vẫn giữ tiểu mục cấp 2 nội bộ để tách chương dài), tự nhận diện Part chữ La Mã trần kiểu LaTeX (`I`, `II`, `III`…) theo 3 điều kiện cấu trúc chặt, tự hấp thụ trang ngăn Part 0–2 trang vào đầu chương liền sau, tự gộp phần đầu sách theo `PageLabels` khi có tiền tố phi-Ả Rập (`i, ii...`) nhưng vẫn bảo vệ `Chapter 1`, và hỗ trợ `-PlanOut` ghi thẳng kế hoạch JSON vào `work\`.
+    - *Tầng 1 (Mục lục in không có Bookmark):* dò trang Mục lục trong 60 trang đầu bằng tái dựng hàng ngang trực quan theo tọa độ `y` (khớp cột số trang căn phải kiểu LaTeX/InDesign/OpenStax và tránh phạt nhầm dòng `List of figures/tables` bên trong `Contents`), sau đó định vị trang PDF thật qua `ResolveSplit` kết hợp 3 tín hiệu (offset header/footer từng đoạn + khớp mờ tiêu đề cỡ chữ lớn + căn chỉnh đồng bộ quy hoạch động DP) kèm tìm kiếm 2 pha tăng tốc.
+    - *Tầng 2 (Fallback không có Mục lục):* dò tiêu đề lớn trong sách và trình bảng đề xuất để người dùng xác nhận trước khi cắt.
+  - **Bảo toàn 100% trang & tự tách chương dài `> 100` trang:** tách riêng `00_front_matter` và phần cuối sách (`Appendix`, `Answer Key`, `Solutions`, `References`, `Bibliography`, `Index`…), tự chia cân bằng mọi chương `> 100` trang theo mốc tiểu mục cấp 2 → tiêu đề lớn → điểm giữa, xác thực 0 sót trang / 0 trùng trang (`[SPLIT QA PASS]`).
+  - **Rào chắn chống tràn ngữ cảnh & chống lặp:** tự rút gọn bản xem trước `suggested_plan[]` / `resolved_entries[]` trên stdout khi `> 120` mục hoặc `> 40 KB` *(khi đã ghi đầy đủ vào `-PlanOut`, vẫn giữ đầu + cuối + mọi mốc `medium`/`low` & chương tự tách)*, tóm gọn danh sách tệp `SplitBook` khi `> 150` tệp, khóa vòng trùng tên thư mục `<= 9999`, và quy định hạn mức `5 / 5 / 5` kèm nguyên tắc dừng sớm khi 2 lần liên tiếp không tiến triển trong `.agents/skills/split-pdf-book/SKILL.md`.
+  - **Đồng bộ hệ sinh thái & kiểm thử:** cập nhật `AGENTS.md`, `.claude/skills/split-pdf-book/SKILL.md`, `.claude/settings.json`, `.agents/adapters/claude-code.md`, `.gitignore`, `README.md`, `THIRD_PARTY_LICENSES.md`, `dev/DEVELOPMENT.md`, `dev/quality_history.md`; bổ sung 16 unit test trong `tests/test_book_splitter.py`, kiểm thử tích hợp end-to-end qua `extract_assets.exe` trong `tests/test_powershell.ps1` và kiểm định hợp đồng trong `tests/test_skill_contracts.py`.
+
 ## [1.1.57] - 2026-12-01
 ### Changed
 - **Chuẩn hóa bộ thẻ mở–đóng thống nhất cho tệp trung gian `work\translated.md` & lồng `[FIG-LABELS]` vào trong `[FIG]` (skill `pdf-to-html-vi-layout`):**
