@@ -664,6 +664,108 @@ class TestBookSplitter(unittest.TestCase):
         self.assertIn("Chapter 1 Foundations of Analysis   1", toc_txt)
         self.assertIn("List of figures and tables   iv", toc_txt)
 
+    def test_stdout_compaction_and_subdir_collision_cap(self) -> None:
+        # 1. Under limit (<= 120 items & <= 40 KB): untouched
+        small = [{"name": f"{i:03d}_ch", "start_page": i, "end_page": i, "pages": 1} for i in range(1, 51)]
+        out_small, trunc_small = bs._compact_items_for_stdout(small)
+        self.assertFalse(trunc_small)
+        self.assertEqual(len(out_small), 50)
+
+        # 2. Over limit (200 items): compacted under byte cap while retaining head, tail, and uncertain/subdivided items
+        big = [
+            {
+                "name": f"{i:03d}_article",
+                "title": f"Article {i}",
+                "start_page": i,
+                "end_page": i,
+                "pages": 1,
+                "confidence": "low" if i == 100 else ("medium" if i == 110 else "high"),
+                "auto_subdivided": (i == 95),
+            }
+            for i in range(1, 201)
+        ]
+        out_big, trunc_big = bs._compact_items_for_stdout(big)
+        self.assertTrue(trunc_big)
+        self.assertLess(len(out_big), 200)
+        names = {it["name"] for it in out_big}
+        self.assertIn("001_article", names)
+        self.assertIn("200_article", names)
+        self.assertIn("100_article", names)
+        self.assertIn("110_article", names)
+        self.assertIn("095_article", names)
+        self.assertLessEqual(
+            len(json.dumps(out_big, ensure_ascii=False, indent=2).encode("utf-8")),
+            bs.MAX_PLAN_STDOUT_BYTES,
+        )
+
+        # 3. End-to-end: inspect_book with -PlanOut writes 100% of parts to disk even when stdout compacts
+        pdf = self.root / "input" / "anthology.pdf"
+        doc = pymupdf.open()
+        toc = []
+        for p in range(1, 141):
+            _add_text_page(doc, heading=f"Entry {p}", footer=str(p))
+            toc.append([1, f"Entry {p}", p])
+        doc.set_toc(toc)
+        doc.save(str(pdf))
+        doc.close()
+
+        plan_file = self.root / "work" / "anthology_plan.json"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            info = bs.inspect_book(pdf, plan_out=plan_file, repo_root=self.root)
+        self.assertTrue(info["suggested_plan_truncated"])
+        self.assertEqual(info["suggested_plan_total_count"], 140)
+        disk_parts = json.loads(plan_file.read_text(encoding="utf-8"))["parts"]
+        self.assertEqual(len(disk_parts), 140)
+        raw_out = buf.getvalue()
+        s_idx = raw_out.index("=== BOOK INSPECT JSON START ===") + len("=== BOOK INSPECT JSON START ===")
+        e_idx = raw_out.index("=== BOOK INSPECT JSON END ===")
+        stdout_json = json.loads(raw_out[s_idx:e_idx])
+        self.assertTrue(stdout_json["suggested_plan_truncated"])
+        self.assertLess(len(stdout_json["suggested_plan"]), 140)
+
+        # 4. Subdir collision ceiling rejects > MAX_SUBDIR_COLLISIONS cleanly
+        out_root = self.root / "book-split"
+        out_root.mkdir(parents=True, exist_ok=True)
+        for suffix in ("", "_2", "_3"):
+            (out_root / f"captest{suffix}").mkdir()
+        orig_cap = bs.MAX_SUBDIR_COLLISIONS
+        try:
+            bs.MAX_SUBDIR_COLLISIONS = 3
+            with self.assertRaises(RuntimeError) as ctx:
+                bs._choose_unique_book_subdir(out_root, "captest")
+            self.assertIn("Too many output directory collisions", str(ctx.exception))
+        finally:
+            bs.MAX_SUBDIR_COLLISIONS = orig_cap
+
+        # 5. SplitBook stdout file list summarizes cleanly above MAX_SPLIT_STDOUT_FILES
+        mini_pdf = self.root / "input" / "mini_cap.pdf"
+        _make_tier0_book(mini_pdf)
+        mini_spec = self.root / "work" / "mini_cap.json"
+        mini_spec.write_text(
+            json.dumps(
+                {
+                    "parts": [
+                        {"name": "00_p1", "start_page": 1, "end_page": 6},
+                        {"name": "01_p2", "start_page": 7, "end_page": 15},
+                        {"name": "02_p3", "start_page": 16, "end_page": 24},
+                        {"name": "03_p4", "start_page": 25, "end_page": 34},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        orig_files_cap = bs.MAX_SPLIT_STDOUT_FILES
+        buf_spl = io.StringIO()
+        try:
+            bs.MAX_SPLIT_STDOUT_FILES = 2
+            with contextlib.redirect_stdout(buf_spl):
+                res = bs.split_book(mini_pdf, mini_spec, out_dir=out_root, repo_root=self.root)
+            self.assertEqual(len(res["parts"]), 4)
+            self.assertIn("2 more files written", buf_spl.getvalue())
+        finally:
+            bs.MAX_SPLIT_STDOUT_FILES = orig_files_cap
+
 
 if __name__ == "__main__":
     unittest.main()

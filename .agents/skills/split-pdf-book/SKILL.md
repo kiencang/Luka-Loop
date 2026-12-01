@@ -15,6 +15,11 @@ Quy trình 3 bước tự động hoàn toàn (người dùng **không cần gõ
 
 > **Môi trường agent:** Quy trình viết trung lập, không gắn với agent cụ thể. Nếu ngữ cảnh có khối `<user_information>` chứa `App Data Directory` / `Artifact Directory Path` (hoặc `appDataDir` ở bản cũ — môi trường Antigravity), có thể tham khảo thêm [antigravity.md](../../adapters/antigravity.md); riêng skill này **chỉ đọc tệp PDF trong `input\`** (không lấy tệp đính kèm chat).
 
+> **HẠN MỨC GỌI LỆNH & CHỐNG LẶP MÁY MÓC:**
+> - **Trần gọi tối đa trong một phiên chia sách:** `-ProbePages` tối đa **5 lần** *(khuyến nghị gom nhiều khoảng trang cần soi vào 1 lệnh, vd `'14-16,119-121,376-378'`, tối đa 25 trang/lệnh)*, `ResolveSplit` tối đa **5 lần**, `SplitBook` tối đa **5 lần**.
+> - **Không lặp máy móc:** Mỗi lần gọi lại bắt buộc phải có thay đổi dữ liệu thực chất (đọc khoảng trang mới, bổ sung/chỉnh sửa JSON theo thông báo lỗi cụ thể). Nếu **2 lần liên tiếp** cho cùng kết quả hoặc cùng lỗi mà không có hướng mới, **dừng ngay và hỏi người dùng** thay vì chạy tiếp cho đủ 5 lần.
+> - **Lưu ý sách dày (`> 800` trang ở Tầng 1):** `ResolveSplit` có thể mất `30–90` giây để quét đặc trưng chữ toàn sách — chờ lệnh hoàn tất bình thường, không vội coi là treo để chạy lại.
+
 ---
 
 ## Bước 1: Xác định tệp trong `input\` & Khảo sát Sách (`InspectBook`)
@@ -27,7 +32,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\split_pdf_book.ps
 ```
 
 - **Contract `-Action InspectBook`:**
-  - **Tham số:** `-PdfPath` *(bắt buộc, phải nằm trong `input\`)*, `-PlanOut` *(tùy chọn, đường dẫn `.json` khóa chặt trong `work\`; ở Tầng 0 công cụ tự xuất thẳng `suggested_plan[]` vào tệp này và in `Wrote split plan -> ...` để không phải chép tay JSON)*, `-ProbePages` *(tùy chọn, lấy thêm tối đa 25 trang text dạng `'26-45'` khi Mục lục chưa hết — tối đa chỉ gọi nối 2 lần)*, `-MaxChapterPages` *(mặc định `100`, khoảng `10–1000`: ngưỡng tự tách chương dài)*.
+  - **Tham số:** `-PdfPath` *(bắt buộc, phải nằm trong `input\`)*, `-PlanOut` *(tùy chọn, đường dẫn `.json` khóa chặt trong `work\`; ở Tầng 0 công cụ tự xuất thẳng `suggested_plan[]` vào tệp này và in `Wrote split plan -> ...` để không phải chép tay JSON; nếu sách có trên `120` phần hoặc vượt `40 KB`, bản đầy đủ vẫn nằm trong `-PlanOut` còn stdout tự rút gọn đầu/cuối để tiết kiệm ngữ cảnh)*, `-ProbePages` *(tùy chọn, lấy thêm tối đa 25 trang text dạng `'26-45'` khi Mục lục chưa hết hoặc cần soi gom một số mốc nghi ngờ — tối đa 5 lần mỗi phiên)*, `-MaxChapterPages` *(mặc định `100`, khoảng `10–1000`: ngưỡng tự tách chương dài)*.
   - **Giới hạn an toàn:** Tối đa `3.000` trang mỗi sách. Tự lấy mẫu 20 trang rải đều để từ chối sớm PDF scan (`ERROR: SCANNED_PDF: ...`).
   - **Đầu ra stdout (3 tầng tự động):**
     - **Tầng 0 (có sẵn Bookmark hợp lệ):** in `Wrote split plan -> ...` *(khi truyền `-PlanOut`)*, `Inspected book (Tier 0 bookmarks) -> ...` và khối `=== BOOK INSPECT JSON START ===` chứa `bookmarks[]` (đã rút gọn theo cấp chương chính) cùng `suggested_plan[]` đã tính sẵn (tách riêng `front_matter`, chương, tự chia nhỏ chương `> 100` trang, tách riêng phần cuối sách). Kiểm tra nhanh `suggested_plan[]` xem tên chương/ranh giới đầu–cuối có hợp lý không → nếu hợp lý, dùng thẳng `work\split_plan.json` đã xuất để **chuyển sang Bước 3 (`SplitBook`), bỏ qua Bước 2!**

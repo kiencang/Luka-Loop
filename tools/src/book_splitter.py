@@ -67,6 +67,11 @@ MAX_SNIPPET_CANDIDATES = 5  # candidate pages per uncertain entry
 MAX_SNIPPET_CHARS = 700  # max chars per candidate page snippet
 MAX_SNIPPET_TOTAL_BYTES = 24 * 1024
 
+MAX_PLAN_STDOUT_ITEMS = 120  # compact stdout plan preview only above 120 parts (when -PlanOut saves full JSON)
+MAX_PLAN_STDOUT_BYTES = 40 * 1024  # 40 KB soft ceiling for stdout suggested_plan / resolved_entries preview
+MAX_SPLIT_STDOUT_FILES = 150  # print every split filename up to 150 files; summarize head+tail beyond that
+MAX_SUBDIR_COLLISIONS = 9999  # hard cap for auto-numbered book-split/<stem>_N collision loop
+
 _TOC_HEADING_RE = re.compile(
     r"(?:^|\b)(?:table\s+of\s+contents|brief\s+contents|detailed\s+contents|contents|mục\s+lục|muc\s+luc)(?:\b|$)",
     re.IGNORECASE,
@@ -313,6 +318,53 @@ def _write_plan_out_json(plan_path: Path, suggested_plan: list[dict[str, Any]]) 
     with plan_path.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(content)
     print(f"Wrote split plan -> {plan_path} ({len(suggested_plan)} parts)")
+
+
+def _compact_items_for_stdout(
+    items: list[dict[str, Any]],
+    *,
+    max_items: int = MAX_PLAN_STDOUT_ITEMS,
+    max_bytes: int = MAX_PLAN_STDOUT_BYTES,
+    head_keep: int = 25,
+    tail_keep: int = 25,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Return full list within limits; otherwise emit head + tail + uncertain/subdivided entries under max_bytes."""
+    if not items:
+        return [], False
+    raw_bytes = len(json.dumps(items, ensure_ascii=False, indent=2).encode("utf-8"))
+    if len(items) <= max_items and raw_bytes <= max_bytes:
+        return items, False
+
+    n = len(items)
+    priority_indices: list[int] = []
+    seen: set[int] = set()
+
+    def _add(idx: int) -> None:
+        if 0 <= idx < n and idx not in seen:
+            seen.add(idx)
+            priority_indices.append(idx)
+
+    for i, it in enumerate(items):
+        if it.get("confidence") in ("low", "medium"):
+            _add(i)
+    for i in range(min(head_keep, n)):
+        _add(i)
+    for i in range(max(0, n - tail_keep), n):
+        _add(i)
+    for i, it in enumerate(items):
+        if it.get("auto_subdivided"):
+            _add(i)
+
+    chosen: list[int] = []
+    used_bytes = 4
+    for idx in priority_indices:
+        item_bytes = len(json.dumps(items[idx], ensure_ascii=False, indent=2).encode("utf-8")) + 4
+        if chosen and used_bytes + item_bytes > max_bytes:
+            continue
+        chosen.append(idx)
+        used_bytes += item_bytes
+    chosen.sort()
+    return [items[i] for i in chosen], True
 
 
 # ------------------------------------------------------------------------------
@@ -2184,15 +2236,24 @@ def inspect_book(
                 "bookmarks_truncated": toc_truncated,
                 "bookmarks": bounded_toc,
                 "suggested_plan": suggested_plan,
+                "suggested_plan_total_count": len(suggested_plan),
+                "suggested_plan_truncated": False,
             }
+            stdout_payload = dict(payload)
             if plan_out_path is not None and suggested_plan:
                 _write_plan_out_json(plan_out_path, suggested_plan)
                 payload["plan_out"] = str(plan_out_path)
+                stdout_payload["plan_out"] = str(plan_out_path)
+                compact_plan, plan_trunc = _compact_items_for_stdout(suggested_plan)
+                if plan_trunc:
+                    payload["suggested_plan_truncated"] = True
+                    stdout_payload["suggested_plan_truncated"] = True
+                    stdout_payload["suggested_plan"] = compact_plan
             print(
                 f"Inspected book (Tier 0 bookmarks) -> {target_pdf.name} "
                 f"({total_pages} pages, {len(suggested_plan)} planned parts)"
             )
-            _print_book_json("BOOK INSPECT", payload)
+            _print_book_json("BOOK INSPECT", stdout_payload)
             return payload
 
         # Tier 1: Auto-locate printed Table of Contents in first 60 pages
@@ -2453,19 +2514,35 @@ def resolve_split(
             "needs_confirmation": needs_confirmation,
             "too_many_uncertain": too_many_low,
             "resolved_entries": resolved_primaries,
+            "resolved_entries_total_count": len(resolved_primaries),
+            "resolved_entries_truncated": False,
             "suggested_plan": suggested_plan,
+            "suggested_plan_total_count": len(suggested_plan),
+            "suggested_plan_truncated": False,
             "verification_snippets": snippets,
             "snippets_truncated": snippets_truncated,
         }
+        stdout_payload = dict(payload)
         if plan_out_path is not None and suggested_plan:
             _write_plan_out_json(plan_out_path, suggested_plan)
             payload["plan_out"] = str(plan_out_path)
+            stdout_payload["plan_out"] = str(plan_out_path)
+            compact_plan, plan_trunc = _compact_items_for_stdout(suggested_plan)
+            if plan_trunc:
+                payload["suggested_plan_truncated"] = True
+                stdout_payload["suggested_plan_truncated"] = True
+                stdout_payload["suggested_plan"] = compact_plan
+            compact_res, res_trunc = _compact_items_for_stdout(resolved_primaries)
+            if res_trunc:
+                payload["resolved_entries_truncated"] = True
+                stdout_payload["resolved_entries_truncated"] = True
+                stdout_payload["resolved_entries"] = compact_res
         print(
             f"Resolved split boundaries -> {target_pdf.name} "
             f"(high={conf_counts.get('high', 0)}, medium={med_count}, low={low_count}, "
             f"planned_parts={len(suggested_plan)})"
         )
-        _print_book_json("BOOK RESOLVE", payload)
+        _print_book_json("BOOK RESOLVE", stdout_payload)
         return payload
     finally:
         doc.close()
@@ -2592,14 +2669,15 @@ def _choose_unique_book_subdir(out_root: Path, book_stem: str) -> tuple[Path, bo
         assert dest is not None
         return dest, False
 
-    idx = 2
-    while True:
+    for idx in range(2, MAX_SUBDIR_COLLISIONS + 1):
         cand = out_root / f"{clean_stem}_{idx}"
         if not os.path.lexists(cand):
             dest = assert_safe_output_path(cand, label="-OutDir", is_directory=True)
             assert dest is not None
             return dest, True
-        idx += 1
+    raise RuntimeError(
+        f"Too many output directory collisions under '{out_root}' for '{clean_stem}' (>{MAX_SUBDIR_COLLISIONS})."
+    )
 
 
 def _filter_subdoc_toc(src_toc: list[list[Any]], start_page: int, end_page: int) -> list[list[Any]]:
@@ -2753,8 +2831,20 @@ def split_book(
         f"Total pages: {total_pages}/{total_pages} (100% covered, 0 gaps, 0 overlaps)"
     )
     print(f"Split book into -> {book_dir} ({len(written_files)} files, {total_pages} pages)")
-    for wf in written_files:
-        print(f"  - {wf['file']} (p.{wf['start_page']}-{wf['end_page']}, {wf['pages']} pages)")
+    if len(written_files) <= MAX_SPLIT_STDOUT_FILES:
+        for wf in written_files:
+            print(f"  - {wf['file']} (p.{wf['start_page']}-{wf['end_page']}, {wf['pages']} pages)")
+    else:
+        head_n = min(40, max(1, (MAX_SPLIT_STDOUT_FILES * 2) // 3))
+        tail_n = min(20, max(0, MAX_SPLIT_STDOUT_FILES - head_n))
+        for wf in written_files[:head_n]:
+            print(f"  - {wf['file']} (p.{wf['start_page']}-{wf['end_page']}, {wf['pages']} pages)")
+        omitted = len(written_files) - head_n - tail_n
+        if omitted > 0:
+            print(f"  ... ({omitted} more files written in {book_dir}) ...")
+        if tail_n > 0:
+            for wf in written_files[-tail_n:]:
+                print(f"  - {wf['file']} (p.{wf['start_page']}-{wf['end_page']}, {wf['pages']} pages)")
 
     if clean_dir and clean_dir.strip():
         clean_dir_after_outputs(clean_dir, protected_paths=[book_dir], repo_root=repo_root)
