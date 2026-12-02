@@ -6,6 +6,7 @@ import math
 import re
 from typing import Any
 
+from . import constants
 from .constants import (
     _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
@@ -362,8 +363,11 @@ def _build_split_plan(
         e_p = (int(body_entries[idx + 1]["pdf_page"]) - 1) if idx + 1 < len(body_entries) else total_pages
         if e_p < s_p:
             continue
-        title = str(ch.get("title") or ch.get("label") or f"Chapter {idx + 1}").strip()
-        label = str(ch.get("label") or "").strip()
+        title = _clean_bookmark_title(
+            ch.get("title") or ch.get("label") or f"Chapter {idx + 1}",
+            max_chars=constants.MAX_BOOKMARK_TITLE_CHARS,
+        ) or f"Chapter {idx + 1}"
+        label = _clean_bookmark_title(ch.get("label") or "", max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
         display_title = f"{label}: {title}" if (label and label.lower() not in title.lower()) else title
         is_unnumbered_back_index = bool(
             s_p >= int(total_pages * 0.65)
@@ -420,6 +424,11 @@ def _validate_and_normalize_parts(
     """Validate 100% contiguous page conservation (1..total_pages, 0 gaps, 0 overlaps) and enforce <=max_chapter_pages."""
     if not raw_parts:
         raise ValueError("Split plan contains no parts.")
+    if constants.MAX_SPLIT_PARTS > 0 and len(raw_parts) > constants.MAX_SPLIT_PARTS:
+        raise ValueError(
+            f"Split plan has {len(raw_parts)} parts, exceeding the safety limit of {constants.MAX_SPLIT_PARTS} "
+            "output PDFs (group smaller sections or increase -MaxChapterPages)."
+        )
 
     normalized: list[dict[str, Any]] = []
     for idx, p in enumerate(raw_parts):
@@ -433,11 +442,17 @@ def _validate_and_normalize_parts(
             raise ValueError(
                 f"Invalid page range ({s}..{e}) at part index {idx} for {total_pages}-page PDF."
             )
-        raw_name = str(p.get("name") or p.get("title") or f"part_{idx + 1:02d}").strip()
+        raw_name = _clean_bookmark_title(
+            p.get("name") or p.get("title") or f"part_{idx + 1:02d}",
+            max_chars=constants.MAX_BOOKMARK_TITLE_CHARS,
+        ) or f"part_{idx + 1:02d}"
         normalized.append(
             {
                 "name": raw_name,
-                "title": str(p.get("title") or raw_name).strip(),
+                "title": _clean_bookmark_title(
+                    p.get("title") or raw_name,
+                    max_chars=constants.MAX_BOOKMARK_TITLE_CHARS,
+                ) or raw_name,
                 "start_page": s,
                 "end_page": e,
                 "allow_over_limit": bool(p.get("allow_over_limit", False)),
@@ -513,4 +528,9 @@ def _validate_and_normalize_parts(
                     "pages": count,
                 }
             )
+    if constants.MAX_SPLIT_PARTS > 0 and len(final_parts) > constants.MAX_SPLIT_PARTS:
+        raise ValueError(
+            f"Split plan has {len(final_parts)} parts after auto-subdivision, exceeding the safety limit of "
+            f"{constants.MAX_SPLIT_PARTS} output PDFs (group smaller sections or increase -MaxChapterPages)."
+        )
     return final_parts

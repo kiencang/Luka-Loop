@@ -280,13 +280,18 @@ def resolve_split(
 
     if not raw_entries:
         raise ValueError("ResolveSplit spec JSON contains no TOC entries.")
+    if len(raw_entries) > constants.MAX_RAW_TOC_FLOOR:
+        raise ValueError(
+            f"ResolveSplit spec JSON has {len(raw_entries)} entries, exceeding safety limit of "
+            f"{constants.MAX_RAW_TOC_FLOOR}."
+        )
 
     entries: list[dict[str, Any]] = []
     for item in raw_entries:
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or "").strip()
-        label = str(item.get("label") or "").strip()
+        title = _clean_bookmark_title(item.get("title") or "", max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
+        label = _clean_bookmark_title(item.get("label") or "", max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
         if not title and not label:
             continue
         entries.append(
@@ -505,14 +510,52 @@ def _choose_unique_book_subdir(out_root: Path, book_stem: str) -> tuple[Path, bo
     )
 
 
-def _filter_subdoc_toc(src_toc: list[list[Any]], start_page: int, end_page: int) -> list[list[Any]]:
+def _preclean_source_toc(raw_toc: list[list[Any]], total_pages: int) -> list[tuple[int, str, int]]:
+    """Pre-clean source bookmarks once before splitting (enforces density cap and title sanitization)."""
+    if not raw_toc or total_pages <= 0:
+        return []
+    max_raw = min(
+        constants.MAX_RAW_TOC_ABS,
+        max(constants.MAX_RAW_TOC_FLOOR, int(total_pages) * constants.MAX_RAW_TOC_PER_PAGE),
+    )
+    if len(raw_toc) > max_raw:
+        return []
+    prune_deep = len(raw_toc) > constants.RAW_TOC_PRUNE_THRESHOLD
+    cleaned: list[tuple[int, str, int]] = []
+    for item in raw_toc:
+        if len(item) < 3:
+            continue
+        lvl = max(1, int(item[0]))
+        if prune_deep and lvl > 3:
+            continue
+        pg = int(item[2])
+        if pg < 1 or pg > total_pages:
+            continue
+        title = _clean_bookmark_title(item[1], max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
+        if title:
+            cleaned.append((lvl, title, pg))
+    return cleaned
+
+
+def _filter_subdoc_toc(
+    src_toc: list[Any],
+    start_page: int,
+    end_page: int,
+    *,
+    precleaned: bool = False,
+) -> list[list[Any]]:
     """Filter and rebase native bookmarks that fall inside `[start_page, end_page]`."""
     out: list[list[Any]] = []
     min_lvl = None
     for item in src_toc:
         if len(item) < 3:
             continue
-        lvl, title, pg = int(item[0]), _clean_bookmark_title(item[1]), int(item[2])
+        if precleaned:
+            lvl, title, pg = int(item[0]), str(item[1]), int(item[2])
+        else:
+            lvl = int(item[0])
+            title = _clean_bookmark_title(item[1], max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
+            pg = int(item[2])
         if not title:
             continue
         if start_page <= pg <= end_page:
@@ -605,7 +648,7 @@ def split_book(
             print(f"Output collision avoided; auto-numbered -> {book_dir}")
         book_dir.mkdir(parents=True, exist_ok=True)
 
-        src_toc = doc.get_toc(simple=True) or []
+        src_toc = _preclean_source_toc(doc.get_toc(simple=True) or [], total_pages)
         pg_width = max(3, len(str(total_pages)))
         written_files: list[dict[str, Any]] = []
         used_names: set[str] = set()
@@ -628,7 +671,7 @@ def split_book(
             sub_doc = pymupdf.open()
             try:
                 sub_doc.insert_pdf(doc, from_page=s_p - 1, to_page=e_p - 1, links=True, annots=True)
-                sub_toc = _filter_subdoc_toc(src_toc, s_p, e_p)
+                sub_toc = _filter_subdoc_toc(src_toc, s_p, e_p, precleaned=True)
                 if sub_toc:
                     try:
                         sub_doc.set_toc(sub_toc)

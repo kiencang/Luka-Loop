@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from . import constants
 from .constants import (
     _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
@@ -227,39 +228,51 @@ def _demote_repeated_chapter_end_sections(
     return kept, merged_subs
 
 
-def _page_matches_bookmark_heading(page: Any, title: str, *, top_only: bool = False) -> bool:
-    """Check whether `title` appears on `page` (ignoring running headers/footers)."""
-    q_norm = _normalize_text(title, strip_accents=True)
-    if not q_norm:
-        return False
-    q_toks = [t for t in q_norm.split() if len(t) >= 3 and t not in _STOPWORDS] or q_norm.split()
+def _extract_page_heading_lines(page: Any) -> tuple[int, list[tuple[float, int, str, frozenset[str]]]]:
+    """Extract cached non-header/footer normalized lines `(y0_norm, char_len, norm, token_set)` plus total text chars."""
     h_pg = max(1.0, float(page.rect.height))
     raw = page.get_text("dict")
+    lines_out: list[tuple[float, int, str, frozenset[str]]] = []
+    total_chars = 0
     for blk in raw.get("blocks", []):
         if blk.get("type") != 0:
             continue
         for ln in blk.get("lines", []):
-            y0n = float(ln["bbox"][1]) / h_pg
-            if y0n < 0.065 or y0n > 0.93:
-                continue
-            if top_only and y0n > 0.35:
-                continue
             ltxt = _clean_bookmark_title("".join(sp.get("text", "") for sp in ln.get("spans", [])))
             if not ltxt:
                 continue
-            if top_only and len(ltxt) > 80:
+            total_chars += len(ltxt)
+            y0n = float(ln["bbox"][1]) / h_pg
+            if y0n < 0.065 or y0n > 0.93:
                 continue
             ln_norm = _normalize_text(ltxt, strip_accents=True)
             if not ln_norm:
                 continue
-            if ln_norm == q_norm:
+            lines_out.append((y0n, len(ltxt), ln_norm, frozenset(ln_norm.split())))
+    return total_chars, lines_out
+
+
+def _cached_lines_match_heading(
+    lines: list[tuple[float, int, str, frozenset[str]]],
+    title: str,
+    *,
+    top_only: bool = False,
+) -> bool:
+    """Match `title` against cached page lines from `_extract_page_heading_lines`."""
+    q_norm = _normalize_text(title, strip_accents=True)
+    if not q_norm:
+        return False
+    q_toks = [t for t in q_norm.split() if len(t) >= 3 and t not in _STOPWORDS] or q_norm.split()
+    for y0n, raw_len, ln_norm, ln_set in lines:
+        if top_only and (y0n > 0.35 or raw_len > 80):
+            continue
+        if ln_norm == q_norm:
+            return True
+        if not top_only and len(q_norm) >= 5 and q_norm in ln_norm:
+            return True
+        if raw_len <= 80 and q_toks:
+            if (sum(1 for t in q_toks if t in ln_set) / float(len(q_toks))) >= 0.80:
                 return True
-            if not top_only and len(q_norm) >= 5 and q_norm in ln_norm:
-                return True
-            if len(ltxt) <= 80:
-                ln_set = set(ln_norm.split())
-                if q_toks and (sum(1 for t in q_toks if t in ln_set) / float(len(q_toks))) >= 0.80:
-                    return True
     return False
 
 
@@ -271,13 +284,26 @@ def _snap_off_by_one_bookmarks(
 ) -> list[dict[str, Any]]:
     """Auto-correct classic LaTeX `hyperref` off-by-1/2 (or duplicate-anchor) back-matter bookmarks.
 
-    Only adjusts back-matter bookmarks whose own title is completely absent on the target page `p`
-    and appears cleanly at the top of `p+1`/`p+2` (or via direct child start / forward heading on collision).
+    Uses a per-page line cache + unique page-parse budget so even adversarial duplicate-bookmark bombs
+    finish in milliseconds without throttling legitimate multi-appendix books.
     """
     if not primaries or total_pages <= 1:
         return primaries
 
     out = [dict(e) for e in primaries]
+    page_cache: dict[int, tuple[int, list[tuple[float, int, str, frozenset[str]]]]] = {}
+    budget = max(1, int(constants.MAX_BOOKMARK_SNAP_UNIQUE_PAGES))
+    seen_collisions: set[tuple[str, int]] = set()
+
+    def _get_page_data(p_1based: int) -> tuple[int, list[tuple[float, int, str, frozenset[str]]]] | None:
+        if p_1based in page_cache:
+            return page_cache[p_1based]
+        if len(page_cache) >= budget:
+            return None
+        data = _extract_page_heading_lines(doc[p_1based - 1])
+        page_cache[p_1based] = data
+        return data
+
     for idx, entry in enumerate(out):
         if entry.get("is_part_divider"):
             continue
@@ -291,7 +317,18 @@ def _snap_off_by_one_bookmarks(
         p = int(entry["pdf_page"])
         if p < 1 or p >= total_pages:
             continue
-        if _page_matches_bookmark_heading(doc[p - 1], title, top_only=False):
+
+        t_key = _normalize_text(title, strip_accents=True)
+        prev_p = int(out[idx - 1]["pdf_page"]) if idx > 0 else 0
+        # Skip identical consecutive/repeated duplicate-title collisions on the same broken page (outline bomb guard)
+        if idx > 0 and p <= prev_p and (t_key, p) in seen_collisions:
+            continue
+
+        cur_data = _get_page_data(p)
+        if cur_data is None:
+            break
+        cur_chars, cur_lines = cur_data
+        if _cached_lines_match_heading(cur_lines, title, top_only=False):
             continue
 
         # Upper bound: strictly before the next primary bookmark that sits strictly after `p`
@@ -302,12 +339,15 @@ def _snap_off_by_one_bookmarks(
                 upper_bound = np - 1
                 break
 
-        prev_p = int(out[idx - 1]["pdf_page"]) if idx > 0 else 0
         # Case 1: Duplicate broken anchor collision (e.g. Index & Bibliography both anchored to last Appendix page)
         if idx > 0 and p <= prev_p and prev_p < upper_bound:
+            seen_collisions.add((t_key, p))
             scan_hi = min(upper_bound, prev_p + 60)
             for cand_p in range(prev_p + 1, scan_hi + 1):
-                if _page_matches_bookmark_heading(doc[cand_p - 1], title, top_only=True):
+                c_data = _get_page_data(cand_p)
+                if c_data is None:
+                    break
+                if _cached_lines_match_heading(c_data[1], title, top_only=True):
                     entry["pdf_page"] = cand_p
                     break
             continue
@@ -320,8 +360,7 @@ def _snap_off_by_one_bookmarks(
             if p < int(s["pdf_page"]) <= min(upper_bound, p + 2)
         )
         if child_pages:
-            cur_txt = (doc[p - 1].get_text("text") or "").strip()
-            if len(cur_txt) >= 80:
+            if cur_chars >= 80:
                 entry["pdf_page"] = child_pages[0]
                 continue
 
@@ -329,7 +368,10 @@ def _snap_off_by_one_bookmarks(
         for cand_p in (p + 1, p + 2):
             if cand_p > upper_bound:
                 break
-            if _page_matches_bookmark_heading(doc[cand_p - 1], title, top_only=True):
+            c_data = _get_page_data(cand_p)
+            if c_data is None:
+                break
+            if _cached_lines_match_heading(c_data[1], title, top_only=True):
                 entry["pdf_page"] = cand_p
                 break
 
@@ -341,12 +383,24 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
     if not raw_toc or total_pages <= 0:
         return False, [], 1
 
+    # Density-scaled outline bomb protection: allows up to 45k bookmarks on 3,000p manuals,
+    # while rejecting pathological bombs (e.g. 20k bookmarks on a 50p PDF) cleanly to Tier 1/2.
+    max_raw = min(
+        constants.MAX_RAW_TOC_ABS,
+        max(constants.MAX_RAW_TOC_FLOOR, int(total_pages) * constants.MAX_RAW_TOC_PER_PAGE),
+    )
+    if len(raw_toc) > max_raw:
+        return False, [], 1
+
+    prune_deep = len(raw_toc) > constants.RAW_TOC_PRUNE_THRESHOLD
     cleaned: list[dict[str, Any]] = []
     for item in raw_toc:
         if len(item) < 3:
             continue
         lvl = max(1, int(item[0]))
-        title = _clean_bookmark_title(item[1])
+        if prune_deep and lvl > 3:
+            continue
+        title = _clean_bookmark_title(item[1], max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
         page = int(item[2])
         if not title or page < 1 or page > total_pages:
             continue

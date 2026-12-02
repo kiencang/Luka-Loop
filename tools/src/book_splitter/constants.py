@@ -30,6 +30,16 @@ MAX_PLAN_STDOUT_BYTES = 40 * 1024  # 40 KB soft ceiling for stdout suggested_pla
 MAX_SPLIT_STDOUT_FILES = 150  # print every split filename up to 150 files; summarize head+tail beyond that
 MAX_SUBDIR_COLLISIONS = 9999  # hard cap for auto-numbered book-split/<stem>_N collision loop
 
+# Security caps against PDF outline bombs, disk amplification, invisible prompt injection, and oversized JSON specs
+MAX_BOOKMARK_TITLE_CHARS = 300  # soft truncation cap per bookmark/plan title (never applied to raw TOC page rows)
+MAX_RAW_TOC_ABS = 50_000  # absolute hard cap on raw bookmarks
+MAX_RAW_TOC_FLOOR = 5_000  # minimum raw-bookmark allowance for short PDFs
+MAX_RAW_TOC_PER_PAGE = 15  # density-scaled allowance: min(50_000, max(5_000, total_pages * 15))
+RAW_TOC_PRUNE_THRESHOLD = 10_000  # above 10k raw bookmarks, keep levels <= 3 cleanly in O(N)
+MAX_SPLIT_PARTS = 500  # hard cap on output PDF files in split_book (safe for 3,000p books, blocks disk bombs)
+MAX_BOOKMARK_SNAP_UNIQUE_PAGES = 250  # unique page-parse budget in _snap_off_by_one_bookmarks
+MAX_SPEC_JSON_BYTES = 10 * 1024 * 1024  # 10 MB hard cap for -SpecJson files
+
 _TOC_HEADING_RE = re.compile(
     r"(?:^|\b)(?:table\s+of\s+contents|brief\s+contents|detailed\s+contents|contents|mục\s+lục|muc\s+luc)(?:\b|$)",
     re.IGNORECASE,
@@ -126,10 +136,17 @@ _STOPWORDS = frozenset(
 # ------------------------------------------------------------------------------
 
 
-def _clean_bookmark_title(raw: Any) -> str:
-    """Strip embedded control/NUL bytes and normalize whitespace in PDF outlines and text runs."""
+def _clean_bookmark_title(raw: Any, *, max_chars: int = 0) -> str:
+    """Strip control/NUL bytes and invisible Unicode `Cf` chars (Zero-Width, Bidi, Tag), and normalize whitespace."""
     s = _CTRL_CHARS_RE.sub(" ", str(raw or ""))
-    return _WHITESPACE_RE.sub(" ", s).strip()
+    # Strip invisible Unicode Format characters (Cf): Zero-Width (U+200B..U+200F, U+FEFF),
+    # Bidi overrides (U+202A..U+202E, U+2066..U+2069), soft hyphen (U+00AD), and Unicode Tag block (U+E0000..U+E007F).
+    if any(ord(ch) >= 0xAD for ch in s):
+        s = "".join(ch for ch in s if unicodedata.category(ch) != "Cf")
+    s = _WHITESPACE_RE.sub(" ", s).strip()
+    if max_chars > 0 and len(s) > max_chars:
+        s = s[:max_chars].rstrip()
+    return s
 
 
 def _normalize_text(text: str, *, strip_accents: bool = False) -> str:

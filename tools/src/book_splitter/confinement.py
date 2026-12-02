@@ -18,6 +18,7 @@ from path_guards import (
     is_reparse_point,
 )
 
+from . import constants
 from .constants import MAX_PLAN_STDOUT_BYTES, MAX_PLAN_STDOUT_ITEMS
 
 def _get_allowed_subdir_roots(subdir: str, repo_root: Path | None = None) -> list[str]:
@@ -158,6 +159,13 @@ def resolve_confined_spec_json(
     p = Path(abs_spec)
     if not p.is_file():
         raise FileNotFoundError(f"Spec JSON file not found: {raw}")
+    if p.suffix.lower() != ".json":
+        raise ValueError(f"Refusing non-JSON -SpecJson file (must end with '.json'): {raw}")
+    size_b = p.stat().st_size
+    if size_b > constants.MAX_SPEC_JSON_BYTES:
+        raise ValueError(
+            f"Refusing oversized -SpecJson file ({size_b} bytes > {constants.MAX_SPEC_JSON_BYTES} byte limit): {raw}"
+        )
     return p
 
 
@@ -233,14 +241,26 @@ def _compact_items_for_stdout(
 
     chosen: list[int] = []
     used_bytes = 4
+    sanitized_by_idx: dict[int, dict[str, Any]] = {}
     for idx in priority_indices:
-        item_bytes = len(json.dumps(items[idx], ensure_ascii=False, indent=2).encode("utf-8")) + 4
+        item = items[idx]
+        item_bytes = len(json.dumps(item, ensure_ascii=False, indent=2).encode("utf-8")) + 4
+        if item_bytes > max_bytes:
+            # Cap oversized string fields on a copy so no single entry can bypass MAX_PLAN_STDOUT_BYTES
+            trimmed = dict(item)
+            for k in ("title", "name", "label"):
+                if isinstance(trimmed.get(k), str) and len(trimmed[k]) > constants.MAX_BOOKMARK_TITLE_CHARS:
+                    trimmed[k] = trimmed[k][: constants.MAX_BOOKMARK_TITLE_CHARS].rstrip()
+            sanitized_by_idx[idx] = trimmed
+            item_bytes = len(json.dumps(trimmed, ensure_ascii=False, indent=2).encode("utf-8")) + 4
         if chosen and used_bytes + item_bytes > max_bytes:
+            continue
+        if not chosen and item_bytes > max_bytes:
             continue
         chosen.append(idx)
         used_bytes += item_bytes
     chosen.sort()
-    return [items[i] for i in chosen], True
+    return [sanitized_by_idx.get(i, items[i]) for i in chosen], True
 
 
 _BOOK_JSON_MARKERS: dict[str, tuple[str, str]] = {
