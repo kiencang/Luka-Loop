@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.66] - 2026-12-03
+### Changed
+- **Cải thiện hiển thị tiến độ thân thiện cho người dùng khi chia sách (`.agents/skills/split-pdf-book/SKILL.md`):** cập nhật mô tả quy trình linh hoạt (`2` bước khi sách đã có sẵn danh mục chương chuẩn, `3` bước khi cần phân tích mục lục in) và bổ sung nguyên tắc chỉ liệt kê những bước thực sự cần chạy — không tạo sẵn bước phân tích mục lục rồi đánh dấu bỏ qua/gạch ngang (`Skipped`) gây hiểu nhầm cho người dùng phổ thông, đồng thời diễn đạt tự nhiên thay vì nhắc *"bỏ qua Bước 2"*.
+
 ## [1.1.65] - 2026-12-03
 ### Added
 - **Hai lớp cờ bảo vệ kích hoạt AI soi lại mục lục bằng mắt ở Tầng 1 (`tools/src/book_splitter/constants.py`, `toc.py`, `actions.py`, `.agents/skills/split-pdf-book/SKILL.md`):**
