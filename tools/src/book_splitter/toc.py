@@ -10,6 +10,7 @@ from . import constants
 from .constants import (
     _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
+    _BARE_APPENDIX_TITLE_RE,
     _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
@@ -365,6 +366,7 @@ def _snap_off_by_one_bookmarks(
                 continue
 
         # Case 3: Standard LaTeX off-by-1/2 snap (heading absent on p, crisp top heading on p+1 or p+2)
+        snapped_c3 = False
         for cand_p in (p + 1, p + 2):
             if cand_p > upper_bound:
                 break
@@ -373,9 +375,23 @@ def _snap_off_by_one_bookmarks(
                 break
             if _cached_lines_match_heading(c_data[1], title, top_only=True):
                 entry["pdf_page"] = cand_p
+                snapped_c3 = True
                 break
+        if snapped_c3:
+            continue
 
-    return out
+        # Case 4: Phantom Pandoc/R Bookdown `# (APPENDIX) Appendix {-}` placeholder anchored onto a
+        # subsection page of the preceding chapter (with no "Appendix" heading on p..p+2 and real
+        # appendix chapters starting at a later primary entry).
+        if (
+            idx > 0
+            and idx + 1 < len(out)
+            and _BARE_APPENDIX_TITLE_RE.match(title)
+            and any(int(s["pdf_page"]) == p for s in subs)
+        ):
+            entry["_drop_phantom"] = True
+
+    return [e for e in out if not e.get("_drop_phantom")]
 
 
 def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[bool, list[dict[str, Any]], int]:

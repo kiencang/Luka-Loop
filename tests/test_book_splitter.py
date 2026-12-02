@@ -1253,6 +1253,115 @@ class TestBookSplitter(unittest.TestCase):
         finally:
             bs.constants.MAX_SPEC_JSON_BYTES = orig_cap
 
+    def test_dash_leader_toc_detection_compaction_and_annex_back_matter(self) -> None:
+        pdf = self.root / "input" / "ipcc_dash_toc.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Climate Assessment Report")
+        # Page 2: Printed TOC using dash leaders ("--------") and Annexes
+        p_toc = doc.new_page(width=595, height=842)
+        p_toc.insert_text((50, 70), "Contents", fontsize=16.0, fontname="hebo")
+        rows = [
+            "Summary for Policymakers --------------------------------------- 1",
+            "Section 1: Introduction ---------------------------------------- 12",
+            "Section 2: Current Status -------------------------------------- 18",
+            "Section 3: Future Scenarios ------------------------------------ 34",
+            "Annexes -------------------------------------------------------- 52",
+            "Annex I: Glossary ---------------------------------------------- 54",
+        ]
+        for idx, r_txt in enumerate(rows):
+            p_toc.insert_text((50, 120 + idx * 24), r_txt, fontsize=9.5, fontname="helv")
+        # Page 3: Math prose with single dash ("x - 5") must NOT score as TOC lines
+        p_math = doc.new_page(width=595, height=842)
+        for idx in range(1, 10):
+            p_math.insert_text((50, 100 + idx * 24), f"Formula result y = x - {idx}", fontsize=10.0, fontname="helv")
+        for b_i in range(1, 20):
+            _add_text_page(doc, heading=f"Section Body {b_i}", footer=str(b_i))
+        doc.save(str(pdf))
+
+        math_sc, math_lines, _, _ = bs.toc._score_toc_page_visual(doc[2])
+        self.assertEqual(math_lines, 0)
+        self.assertLessEqual(math_sc, 0.0)
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        self.assertEqual(info["toc_pages"], [2])
+        txt = info["toc_pages_text"][0]["text"]
+        self.assertIn("Summary for Policymakers   1", txt)
+        self.assertNotIn("--------", txt)
+
+        # Annex / Annexes classified as back_matter
+        plan = bs._build_split_plan(
+            60,
+            [
+                {"title": "Section 1: Introduction", "pdf_page": 10},
+                {"title": "Annexes", "pdf_page": 50},
+                {"title": "Annex I: Glossary", "pdf_page": 55},
+            ],
+            [],
+        )
+        by_t = {p["title"]: p["role"] for p in plan}
+        self.assertEqual(by_t["Annexes"], "back_matter")
+        self.assertEqual(by_t["Annex I: Glossary"], "back_matter")
+
+    def test_offset_model_rejects_tiny_noise_cluster_on_long_book_and_keeps_short_book(self) -> None:
+        # 500-page unnumbered/2-up book with only 3 coincidental pairs at off=+236 -> MUST return None & 0 anchors
+        long_feats = [{"pdf_page": p, "hf_nums": []} for p in range(1, 501)]
+        long_feats[250]["hf_nums"] = [15]  # 251 - 15 = 236
+        long_feats[251]["hf_nums"] = [16]  # 252 - 16 = 236
+        long_feats[252]["hf_nums"] = [17]  # 253 - 17 = 236
+        m_long = bs.alignment._build_offset_model(long_feats, {}, toc_pages={3})
+        self.assertIsNone(m_long["global_offset"])
+        self.assertEqual(m_long["supported_anchor_count"], 0)
+
+        # Short 40-page book with 4 genuine anchors at off=+6 -> MUST still detect global_offset=6
+        short_feats = [{"pdf_page": p, "hf_nums": [p - 6] if 10 <= p <= 13 else []} for p in range(1, 41)]
+        m_short = bs.alignment._build_offset_model(short_feats, {}, toc_pages={2})
+        self.assertEqual(m_short["global_offset"], 6)
+        self.assertEqual(m_short["supported_anchor_count"], 4)
+
+    def test_phantom_bookdown_appendix_dropped_while_real_appendix_kept(self) -> None:
+        pdf = self.root / "input" / "bookdown_phantom_app.pdf"
+        doc = pymupdf.open()
+        for p in range(1, 26):
+            pg = doc.new_page(width=595, height=842)
+            if p == 15:
+                pg.insert_text((50, 95), "6.5 Publishers", fontsize=13.0, fontname="hebo")
+                pg.insert_text((50, 125), "Final section of Chapter 6 Publishing prose.", fontsize=10.5, fontname="helv")
+            elif p == 19:
+                pg.insert_text((50, 95), "A Software Tools", fontsize=15.0, fontname="hebo")
+            elif p == 22:
+                pg.insert_text((50, 95), "Appendix B Reference", fontsize=15.0, fontname="hebo")
+            else:
+                pg.insert_text(
+                    (50, 100),
+                    f"Body page {p} narrative paragraph content for standard book splitting verification.",
+                    fontsize=10.5,
+                    fontname="helv",
+                )
+        # Phantom R Bookdown `# (APPENDIX) Appendix {-}` anchored on p.15 (same page as L2 6.5 Publishers!)
+        doc.set_toc(
+            [
+                [1, "Chapter 1 Intro", 1],
+                [1, "Chapter 6 Publishing", 10],
+                [2, "6.5 Publishers", 15],
+                [1, "Appendix", 15],
+                [1, "Software Tools", 19],
+                [1, "Appendix B Reference", 22],
+            ]
+        )
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        by_t = {p["title"]: (p["start_page"], p["end_page"]) for p in info["suggested_plan"]}
+        self.assertNotIn("Appendix", by_t)
+        self.assertEqual(by_t["Chapter 6 Publishing"], (10, 18))
+        self.assertEqual(by_t["Software Tools"], (19, 21))
+        self.assertEqual(by_t["Appendix B Reference"], (22, 25))
+
 
 if __name__ == "__main__":
     unittest.main()

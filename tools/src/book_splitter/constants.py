@@ -58,12 +58,15 @@ _TOC_PAGE_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 _TOC_LINE_TRAILING_PAGE_RE = re.compile(
-    r"^(?P<head>.{3,}?)(?:\.{2,}|·{2,}|\s{2,}|\s)(?P<page>\d{1,4}|[ivxlcdm]{1,6}|\d{1,2}-\d{1,3})\s*$",
+    r"^(?P<head>.{3,}?)(?:\.{2,}|·{2,}|-{2,}|–{2,}|—{2,}|_{2,}|\s{2,}|\s)"
+    r"(?P<page>\d{1,4}|[ivxlcdm]{1,6}|\d{1,2}-\d{1,3})\s*$",
     re.IGNORECASE,
 )
 _WEAK_TOC_HEAD_END_RE = re.compile(r"[=+\-,({\[<>]$")
-_TOC_DOTTED_RE = re.compile(r"(?:\.{3,}|·{3,})")
-_LONG_DOT_LEADER_RE = re.compile(r"\s*(?:(?:\.\s*){4,}|(?:·\s*){4,}|…{2,})\s*")
+_TOC_DOTTED_RE = re.compile(r"(?:\.{3,}|·{3,}|-{3,}|–{3,}|—{3,}|_{3,}|…{2,})")
+_LONG_DOT_LEADER_RE = re.compile(
+    r"\s*(?:(?:\.\s*){4,}|(?:·\s*){4,}|(?:-\s*){4,}|(?:–\s*){4,}|(?:—\s*){4,}|(?:_\s*){4,}|…{2,})\s*"
+)
 _WORD_NUM_PAT = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
 _PART_LABEL_RE = re.compile(
     rf"^(?:part|phần|phan|book|section)\s+(?:[ivxlcdm]+|\d+|{_WORD_NUM_PAT})\b",
@@ -84,18 +87,19 @@ _BODY_START_STOP_RE = re.compile(
 _CHAPTER_HEADING_RE = re.compile(
     rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module|lesson|bài|bai)\s+"
     rf"(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})(?:\b|[:.\-\s])|"
-    r"^(?:appendix|phụ\s+lục|phu\s+luc)(?:\s+[a-z0-9]+)?(?:\b|[:.\-\s])|"
+    r"^(?:appendix|annex(?:es)?|phụ\s+lục|phu\s+luc)(?:\s+[a-z0-9]+)?(?:\b|[:.\-\s])|"
     r"^(?:preface|foreword|introduction|epilogue|references|bibliography|index|glossary|"
     r"lời\s+nói\s+đầu|lời\s+mở\s+đầu|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục)\s*$",
     re.IGNORECASE,
 )
 _BACK_MATTER_RE = re.compile(
-    r"^(?:appendix|appendices|references|bibliography|index|symbol\s+index|glossary|acronyms|abbreviations|"
+    r"^(?:appendix|appendices|annex|annexes|references|bibliography|index|symbol\s+index|glossary|acronyms|abbreviations|"
     r"epilogue|afterword|notes|further\s+reading|solutions|answers|answer\s+key|colophon|"
     r"(?:photo|image|figure|illustration)\s+credits|versioning\s+history|"
     r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
     re.IGNORECASE,
 )
+_BARE_APPENDIX_TITLE_RE = re.compile(r"^appendi(?:x|ces)\s*$", re.IGNORECASE)
 _BACK_MATTER_INDEX_SUFFIX_RE = re.compile(r"^[A-Za-zÀ-Ỹ].*\bindex(?:es)?$", re.IGNORECASE)
 _CHAPTER_END_SECTION_RE = re.compile(
     r"^(?:exercises?|problems?|problem\s+sets?|review\s+questions?|study\s+questions?|"

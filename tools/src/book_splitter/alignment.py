@@ -43,21 +43,27 @@ def _build_offset_model(
                 supported_anchors.append((p, n, off))
                 offset_counts[off] += 1
 
+    total_pages = len(features)
+    # Scale minimum cluster support gently with book length so 2-3 stray header/footer numbers
+    # on a 500p unnumbered or 2-up book cannot poison global_offset with a bogus constant shift.
+    min_global_support = max(3, min(12, int(total_pages * 0.04)))
+
     global_offset: int | None = None
     if offset_counts:
         top_off, top_cnt = offset_counts.most_common(1)[0]
-        if top_cnt >= 3:
+        if top_cnt >= min_global_support:
             global_offset = top_off
     if global_offset is None and "page_label_offset" in page_label_hints:
         global_offset = int(page_label_hints["page_label_offset"])
 
-    # Keep anchors consistent with major clusters (>= 2 occurrences) to avoid stray list numbers.
-    # When a strong dominant offset exists (>= 15 pages), also reject tiny far-away fluke clusters
-    # (e.g. a 2-page Errata/revision table in front matter citing consecutive later page numbers).
+    # Keep anchors consistent with major clusters to avoid stray list numbers.
+    # When no reliable global_offset exists on a long book (>=80p), require min_global_support
+    # so isolated 2-page coincidences do not poison DP predictions.
     top_cnt = offset_counts[global_offset] if (global_offset is not None and global_offset in offset_counts) else 0
+    min_cluster_cnt = 2 if (global_offset is not None or total_pages < 80) else min_global_support
     valid_offsets: set[int] = set()
     for off, cnt in offset_counts.items():
-        if cnt < 2:
+        if cnt < min_cluster_cnt:
             continue
         if global_offset is not None and top_cnt >= 15 and abs(off - global_offset) > 15:
             min_far = max(6, int(top_cnt * 0.10)) if (global_offset >= 0 and off < 0) else 4
