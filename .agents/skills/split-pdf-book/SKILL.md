@@ -6,7 +6,7 @@ description: >-
 
 # `split-pdf-book` — Chia Sách PDF Tiêu Chuẩn Thông Minh
 
-Quy trình 3 bước tự động hoàn toàn (người dùng **không cần gõ bất kỳ câu lệnh nào**). Công cụ chạy trực tiếp qua wrapper PowerShell `tools\split_pdf_book.ps1` (chuyển tiếp vào `extract_assets.exe` — **không mở mã nguồn `.ps1`/`.py` trong `tools\`** và **không gọi `python`/`pip` hệ thống**).
+Quy trình tự động hoàn toàn — gồm **2 bước** nếu sách đã có sẵn danh mục chương chuẩn, hoặc **3 bước** nếu cần phân tích mục lục in (người dùng **không cần gõ bất kỳ câu lệnh nào**). Công cụ chạy trực tiếp qua wrapper PowerShell `tools\split_pdf_book.ps1` (chuyển tiếp vào `extract_assets.exe` — **không mở mã nguồn `.ps1`/`.py` trong `tools\`** và **không gọi `python`/`pip` hệ thống**).
 
 > **PHẠM VI CỨNG & AN TOÀN DỮ LIỆU:**
 > - **Chỉ nhận sách PDF nằm trong thư mục `input\`** và **chỉ áp dụng cho sách PDF tiêu chuẩn có lớp văn bản**. Nếu người dùng chưa đặt sách vào `input\` (hoặc chỉ đính kèm qua khung chat), dừng ngay và đề nghị người dùng đặt tệp `.pdf` vào thư mục `input\` rồi báo tên tệp. Nếu công cụ báo `SCANNED_PDF`, dừng ngay và thông báo rõ tính năng chia sách chỉ hỗ trợ PDF tiêu chuẩn có lớp chữ (không hỗ trợ PDF scan thuần ảnh).
@@ -19,6 +19,8 @@ Quy trình 3 bước tự động hoàn toàn (người dùng **không cần gõ
 > - **Trần gọi tối đa trong một phiên chia sách:** `-ProbePages` tối đa **5 lần** *(khuyến nghị gom nhiều khoảng trang cần soi vào 1 lệnh, vd `'14-16,119-121,376-378'`, tối đa 25 trang/lệnh)*, `ResolveSplit` tối đa **5 lần**, `SplitBook` tối đa **5 lần**.
 > - **Không lặp máy móc:** Mỗi lần gọi lại bắt buộc phải có thay đổi dữ liệu thực chất (đọc khoảng trang mới, bổ sung/chỉnh sửa JSON theo thông báo lỗi cụ thể). Nếu **2 lần liên tiếp** cho cùng kết quả hoặc cùng lỗi mà không có hướng mới, **dừng ngay và hỏi người dùng** thay vì chạy tiếp cho đủ 5 lần.
 > - **Lưu ý sách dày (`> 800` trang ở Tầng 1):** `ResolveSplit` có thể mất `30–90` giây để quét đặc trưng chữ toàn sách — chờ lệnh hoàn tất bình thường, không vội coi là treo để chạy lại.
+
+> **Hiển thị tiến độ thân thiện:** Nếu giao diện hiển thị danh sách các bước tiến độ, **chỉ liệt kê những bước thực sự cần chạy** — chưa tạo sẵn bước phân tích mục lục trước khi Bước 1 trả kết quả (hoặc cập nhật thay thế danh sách chỉ giữ các bước thực thi), **tuyệt đối không để bước không dùng ở trạng thái bỏ qua / gạch ngang** gây hiểu nhầm cho người dùng. Khi sách đã có sẵn danh mục chương ở Bước 1, thông báo tự nhiên (vd *"Đã đọc được đầy đủ danh mục chương của sách, đang tiến hành cắt..."*) thay vì nói *"bỏ qua Bước 2"*.
 
 ---
 
