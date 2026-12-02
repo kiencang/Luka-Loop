@@ -2,6 +2,14 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.60] - 2026-12-02
+### Security
+- **Gia cố bảo mật nhánh đọc Bookmark & chia sách (`tools/src/book_splitter/`):**
+  - **Chống Prompt Injection tàng hình & tràn ngữ cảnh (`constants.py`, `confinement.py`, `planner.py`, `actions.py`):** mở rộng `_clean_bookmark_title` xóa toàn bộ ký tự ẩn Unicode nhóm `Cf` *(Zero-Width `U+200B..U+200F`, đảo hướng Bidi `U+202A..U+202E`, BOM, gạch nối mềm và khối Unicode Tag `U+E0000..U+E007F`)* trong khi giữ nguyên dấu tiếng Việt; cắt gọn mềm tiêu đề/nhãn bookmark ở mức `300` ký tự *(không cắt dòng thô trang Mục lục in)* và siết chặt giới hạn `MAX_PLAN_STDOUT_BYTES` ngay cả ở phần tử đầu tiên của `_compact_items_for_stdout`.
+  - **Chống PDF Outline Bomb & CPU DoS (`toc.py`, `actions.py`):** áp trần mật độ bookmark thô `min(50.000, max(5.000, total_pages × 15))` *(tự động loại bom outline trên PDF mỏng về Tầng 1/2 mà vẫn cho phép tài liệu tra cứu 3.000 trang chứa tới 45.000 bookmark; trên 10.000 mục tự động lọc giữ cấp `<= 3` trong `O(N)`)*; bổ sung bộ đệm dòng theo trang, khử trùng lặp va chạm và ngân sách `250` trang duy nhất trong `_snap_off_by_one_bookmarks`; tiền làm sạch `src_toc` một lần duy nhất (`_preclean_source_toc`) trước khi cắt tệp con trong `split_book`.
+  - **Chống Disk Amplification Bomb & `-SpecJson` quá cỡ (`planner.py`, `confinement.py`, `actions.py`):** đặt trần `MAX_SPLIT_PARTS = 500` tệp đầu ra trong `_validate_and_normalize_parts` *(đủ thoải mái cho bách khoa 3.000 trang chia mỗi 6–10 trang/phần, chặn bom nhân bản hàng nghìn tệp)*; bắt buộc `-SpecJson` có đuôi `.json` và dung lượng `<= 10 MB` (`MAX_SPEC_JSON_BYTES`) trước khi nạp vào RAM; giới hạn `<= 5.000` mục TOC trong `resolve_split`.
+  - **Kiểm thử tấn công mô phỏng & bảo vệ sách dày (`tests/test_book_splitter.py`):** bổ sung 4 bộ unit test chuyên sâu (Unicode Tag/Bidi + tiêu đề 50 KB, bom 6.000 bookmark trên PDF 50p vs tài liệu API 3.000p có 14.000 bookmark, bom 1.000 bookmark `"Index"` trùng trang, kế hoạch 300 phần hợp lệ vs 501 phần bị chặn, `-SpecJson` sai đuôi/quá cỡ — tổng 215/215 Python, 17/17 PowerShell 5.1 & 7, 26/26 sách thực tế PASS).
+
 ## [1.1.59] - 2026-12-02
 ### Changed
 - **Tái cấu trúc `tools/src/book_splitter.py` thành package phân tầng một chiều `tools/src/book_splitter/`:** tách mã nguồn bộ chia sách (~3.000 dòng) thành 7 module tách biệt trách nhiệm không vòng phụ thuộc (`constants`, `confinement`, `features`, `toc`, `alignment`, `planner`, `actions` + `__init__.py` giữ nguyên toàn bộ giao diện công khai); đồng bộ tài liệu kiến trúc và ghi chú kiểm tra kết quả chia sách trong `README.md`, `dev/DEVELOPMENT.md`, `dev/quality_history.md` và `THIRD_PARTY_LICENSES.md`.
