@@ -17,6 +17,7 @@ from .constants import (
     _TOC_HEADING_RE,
     _TOC_LINE_TRAILING_PAGE_RE,
     _TOC_PAGE_TOKEN_RE,
+    _TOC_PROSE_MENTION_RE,
     _WEAK_TOC_HEAD_END_RE,
     MAX_TOC_BYTES_OUT,
     MAX_TOC_PAGES_OUT,
@@ -418,17 +419,21 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
 
     top_rows = [r for r in rows[:6] if r["y0_norm"] <= 0.28]
     has_heading = any(
-        _TOC_HEADING_RE.search(r["text"]) and not _NON_TOC_LIST_RE.search(r["text"])
+        len(r["text"]) <= 65
+        and _TOC_HEADING_RE.search(r["text"])
+        and not _TOC_PROSE_MENTION_RE.search(r["text"])
+        and not _NON_TOC_LIST_RE.search(r["text"])
         for r in top_rows
     )
 
-    # Penalize List of Figures / Tables ONLY when it is the page heading (top 2 rows, no trailing page,
+    # Penalize List of Figures / Tables / Errata / Revision History ONLY when it is the page heading
+    # (within top 5 rows y <= 0.25 so running headers + rule lines do not hide it, no trailing page,
     # and no Contents heading above it) — never penalize a Contents entry pointing to "List of figures ... xi".
     is_non_toc_list = False
     if not has_heading:
-        top2 = [r for r in rows[:2] if r["y0_norm"] <= 0.22]
-        for r in top2:
-            if _NON_TOC_LIST_RE.search(r["text"]) and not r["trailing_page"]:
+        top_non_toc = [r for r in rows[:5] if r["y0_norm"] <= 0.25]
+        for r in top_non_toc:
+            if len(r["text"]) <= 65 and _NON_TOC_LIST_RE.search(r["text"]) and not r["trailing_page"]:
                 is_non_toc_list = True
                 break
 
@@ -467,7 +472,7 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
         elif len(trailing_ints) >= 5 and inc_ratio < 0.35:
             score -= 4.0
     if is_non_toc_list:
-        score -= 10.0
+        score = min(score - 25.0, -5.0)
     if long_prose_lines >= 6 and right_toc_lines < 3:
         score -= 6.0
     return score, toc_lines, has_heading, trailing_ints
@@ -480,13 +485,16 @@ def _score_toc_page(text: str) -> tuple[float, int, bool]:
         return 0.0, 0, False
 
     has_heading = any(
-        _TOC_HEADING_RE.search(ln) and not _NON_TOC_LIST_RE.search(ln)
+        len(ln) <= 65
+        and _TOC_HEADING_RE.search(ln)
+        and not _TOC_PROSE_MENTION_RE.search(ln)
+        and not _NON_TOC_LIST_RE.search(ln)
         for ln in lines[:6]
     )
     is_non_toc_list = False
     if not has_heading:
-        for ln in lines[:2]:
-            if _NON_TOC_LIST_RE.search(ln) and not _TOC_LINE_TRAILING_PAGE_RE.match(ln):
+        for ln in lines[:5]:
+            if len(ln) <= 65 and _NON_TOC_LIST_RE.search(ln) and not _TOC_LINE_TRAILING_PAGE_RE.match(ln):
                 is_non_toc_list = True
                 break
 
@@ -519,7 +527,7 @@ def _score_toc_page(text: str) -> tuple[float, int, bool]:
     if len(trailing_ints) >= 3 and inc_pairs >= len(trailing_ints) // 2:
         score += 4.0
     if is_non_toc_list:
-        score -= 8.0
+        score = min(score - 25.0, -5.0)
     if long_prose_lines >= 8 and toc_lines < 4:
         score -= 5.0
     return score, toc_lines, has_heading
@@ -539,7 +547,7 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
         return []
 
     best_run: list[int] = []
-    best_total_score = -1.0
+    best_rank: tuple[int, float] = (-1, -1.0)
     by_page = {s[0]: s for s in scores}
 
     # Build contiguous runs allowing 1 blank/low bridge page between TOC pages
@@ -549,12 +557,15 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
             continue
         run = [p]
         run_score = sc + (4.0 if has_head else 0.0)
+        run_has_head = bool(has_head)
+        run_toc_lines = n_lines
+        run_max_sc = sc
         last_max_int = max(p_ints) if p_ints else None
         cur = p + 1
         gaps = 0
         while cur <= limit and len(run) < MAX_TOC_PAGES_OUT:
             _, c_sc, c_lines, c_head, c_ints = by_page[cur]
-            # Stop if we hit List of Figures / List of Tables
+            # Stop if we hit List of Figures / List of Tables / Errata
             if c_sc < 0:
                 break
             continues_nums = bool(
@@ -569,6 +580,10 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
                     gaps = 0
                 run.append(cur)
                 run_score += c_sc
+                if c_head and len(run) <= 2:
+                    run_has_head = True
+                run_toc_lines += c_lines
+                run_max_sc = max(run_max_sc, c_sc)
                 if c_ints:
                     last_max_int = max(c_ints)
             elif gaps == 0 and cur + 1 <= limit and by_page[cur + 1][1] >= 4.0:
@@ -577,8 +592,12 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
                 break
             cur += 1
         visited.update(run)
-        if run_score > best_total_score:
-            best_total_score = run_score
+        # Prefer an explicitly titled Contents/TOC run with solid TOC substance over any headless
+        # front-matter table (e.g. multi-page Errata, Change Log, or numeric reference tables).
+        strong_headed = 1 if (run_has_head and run_toc_lines >= 4 and run_max_sc >= 8.0) else 0
+        rank = (strong_headed, run_score)
+        if rank > best_rank:
+            best_rank = rank
             best_run = run
 
     return best_run[:MAX_TOC_PAGES_OUT]

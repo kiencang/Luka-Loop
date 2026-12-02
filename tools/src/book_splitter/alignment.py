@@ -51,14 +51,26 @@ def _build_offset_model(
     if global_offset is None and "page_label_offset" in page_label_hints:
         global_offset = int(page_label_hints["page_label_offset"])
 
-    # Keep anchors consistent with major clusters (>= 2 occurrences) to avoid stray list numbers
-    valid_offsets = {off for off, cnt in offset_counts.items() if cnt >= 2}
+    # Keep anchors consistent with major clusters (>= 2 occurrences) to avoid stray list numbers.
+    # When a strong dominant offset exists (>= 15 pages), also reject tiny far-away fluke clusters
+    # (e.g. a 2-page Errata/revision table in front matter citing consecutive later page numbers).
+    top_cnt = offset_counts[global_offset] if (global_offset is not None and global_offset in offset_counts) else 0
+    valid_offsets: set[int] = set()
+    for off, cnt in offset_counts.items():
+        if cnt < 2:
+            continue
+        if global_offset is not None and top_cnt >= 15 and abs(off - global_offset) > 15:
+            min_far = max(6, int(top_cnt * 0.10)) if (global_offset >= 0 and off < 0) else 4
+            if cnt < min_far:
+                continue
+        valid_offsets.add(off)
     clean_anchors = [a for a in supported_anchors if a[2] in valid_offsets]
-    clean_anchors.sort(key=lambda a: a[1])  # sort by printed_page
+    clean_anchors.sort(key=lambda a: (a[1], a[0]))  # sort by printed_page, pdf_page
 
     return {
         "global_offset": global_offset,
         "anchors": clean_anchors,
+        "offset_counts": dict(offset_counts),
         "offset_clusters": dict(offset_counts.most_common(5)),
         "supported_anchor_count": len(clean_anchors),
     }
@@ -67,11 +79,23 @@ def _build_offset_model(
 def _predict_pdf_page_from_offset(printed_page: int, offset_model: dict[str, Any], total_pages: int) -> tuple[int | None, bool]:
     """Predict PDF page for `printed_page` using nearest piecewise anchors, returning `(pdf_page, is_anchored)`."""
     anchors: list[tuple[int, int, int]] = offset_model["anchors"]
+    g_off: int | None = offset_model["global_offset"]
+    off_counts: dict[int, int] = offset_model.get("offset_counts") or offset_model.get("offset_clusters") or {}
+
+    def _anchor_strength(anc: tuple[int, int, int]) -> tuple[int, int, int]:
+        off = anc[2]
+        return (
+            off_counts.get(off, 0),
+            1 if (g_off is not None and off == g_off) else 0,
+            -abs(off - g_off) if g_off is not None else 0,
+        )
+
     if anchors:
-        # Exact printed_page match in header/footer anchors
+        # Exact printed_page match in header/footer anchors (prefer strongest offset cluster on collision)
         exact = [a for a in anchors if a[1] == printed_page]
         if exact:
-            return exact[0][0], True
+            best_exact = max(exact, key=_anchor_strength)
+            return best_exact[0], True
         # Find nearest anchor(s) bracketing printed_page
         prev_a = [a for a in anchors if a[1] < printed_page]
         next_a = [a for a in anchors if a[1] > printed_page]
@@ -83,8 +107,15 @@ def _predict_pdf_page_from_offset(printed_page: int, offset_model: dict[str, Any
                 cand = printed_page + p_anc[2]
                 if 1 <= cand <= total_pages:
                     return cand, True
-            # Otherwise pick the closer anchor by printed page distance
-            closer = p_anc if (printed_page - p_anc[1]) <= (n_anc[1] - printed_page) else n_anc
+            # Otherwise pick the closer anchor by printed page distance (breaking ties by cluster support)
+            d_prev = printed_page - p_anc[1]
+            d_next = n_anc[1] - printed_page
+            if d_prev < d_next:
+                closer = p_anc
+            elif d_next < d_prev:
+                closer = n_anc
+            else:
+                closer = max((p_anc, n_anc), key=_anchor_strength)
             cand = printed_page + closer[2]
             if 1 <= cand <= total_pages:
                 return cand, (abs(printed_page - closer[1]) <= 15)
@@ -94,7 +125,6 @@ def _predict_pdf_page_from_offset(printed_page: int, offset_model: dict[str, Any
             if 1 <= cand <= total_pages:
                 return cand, (abs(printed_page - closer[1]) <= 20)
 
-    g_off = offset_model["global_offset"]
     if g_off is not None:
         cand = printed_page + g_off
         if 1 <= cand <= total_pages:
@@ -336,6 +366,18 @@ def _align_entries_dp(
             if ts >= 0.30:
                 title_hits.append((ts, prom, label_pdf_p))
 
+        # Safeguard: if global_offset predicts a different page than a local anchor, also score & include it
+        global_cand: int | None = None
+        g_off_val = offset_model.get("global_offset")
+        if printed_int is not None and g_off_val is not None:
+            cand_g = printed_int + int(g_off_val)
+            if cand_g != expected_p and lo_page <= cand_g <= hi_page and cand_g not in toc_pages:
+                global_cand = cand_g
+                if not scanned_global and (expected_p is None or not (win_lo <= cand_g <= win_hi)):
+                    ts, prom = _score_title_on_page(entry, features[cand_g - 1], body_size, q_info=q_info)
+                    if ts >= 0.30:
+                        title_hits.append((ts, prom, cand_g))
+
         title_hits.sort(key=lambda x: (-x[0], x[2]))
         title_score_by_p = {p: (ts, prom) for ts, prom, p in title_hits}
 
@@ -344,6 +386,8 @@ def _align_entries_dp(
             for p in range(max(lo_page, expected_p - 12), min(hi_page, expected_p + 12) + 1):
                 if p not in toc_pages:
                     cand_pages.add(p)
+        if global_cand is not None:
+            cand_pages.add(global_cand)
         if label_pdf_p is not None and label_pdf_p not in toc_pages:
             cand_pages.add(label_pdf_p)
         for _, _, p in title_hits[:12]:

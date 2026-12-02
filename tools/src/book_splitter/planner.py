@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from .constants import (
+    _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
     _BODY_START_STOP_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
@@ -263,7 +264,14 @@ def _build_split_plan(
         title = str(ch.get("title") or ch.get("label") or f"Chapter {idx + 1}").strip()
         label = str(ch.get("label") or "").strip()
         display_title = f"{label}: {title}" if (label and label.lower() not in title.lower()) else title
-        is_back = bool(_BACK_MATTER_RE.match(title)) or bool(_BACK_MATTER_RE.match(label))
+        is_unnumbered_back_index = bool(
+            s_p >= int(total_pages * 0.65)
+            and len(title.split()) <= 6
+            and not _EXPLICIT_CHAPTER_OR_PART_RE.match(title)
+            and not re.match(r"^\d", title)
+            and _BACK_MATTER_INDEX_SUFFIX_RE.match(title)
+        )
+        is_back = bool(_BACK_MATTER_RE.match(title)) or bool(_BACK_MATTER_RE.match(label)) or is_unnumbered_back_index
         role = "back_matter" if is_back else "chapter"
 
         chapter_subs = [s for s in all_subsections if s_p < int(s["pdf_page"]) <= e_p]

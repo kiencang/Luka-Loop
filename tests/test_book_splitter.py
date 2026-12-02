@@ -897,6 +897,163 @@ class TestBookSplitter(unittest.TestCase):
         self.assertEqual(plan_neg2[0]["start_page"], 1)
         self.assertIn("prologue", plan_neg2[0]["name"])
 
+    def test_headed_toc_beats_longer_headless_errata_and_stops_at_list_of_figures(self) -> None:
+        pdf = self.root / "input" / "nist_style_errata_toc.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Standard Title Page")
+        # Page 2: Prose mentioning "the contents of this manual" — must NOT count as TOC heading
+        p_prose = doc.new_page(width=595, height=842)
+        p_prose.insert_text((50, 50), "SPEC 100   TECHNICAL STANDARD", fontsize=8.0, fontname="helv")
+        p_prose.insert_text(
+            (50, 110),
+            "The contents of this manual describe security procedures in detail for operators.",
+            fontsize=10.5,
+            fontname="helv",
+        )
+        # Page 3: Real 1-page Table of Contents below running header + horizontal rule
+        p_toc = doc.new_page(width=595, height=842)
+        p_toc.insert_text((50, 35), "SPEC 100   TECHNICAL STANDARD", fontsize=8.0, fontname="helv")
+        p_toc.insert_text((50, 52), "_" * 80, fontsize=8.0, fontname="helv")
+        p_toc.insert_text((50, 82), "Table of Contents", fontsize=15.0, fontname="hebo")
+        toc_entries = [
+            ("CHAPTER ONE INTRODUCTION", "1"),
+            ("1.1 Purpose", "2"),
+            ("CHAPTER TWO CORE CONTROLS", "8"),
+            ("2.1 Access Control", "10"),
+            ("APPENDIX A GLOSSARY", "22"),
+            ("APPENDIX B SUMMARY", "25"),
+        ]
+        y = 120.0
+        for label_t, pg_t in toc_entries:
+            p_toc.insert_text((55, y), f"{label_t} ...................... {pg_t}", fontsize=10.0, fontname="helv")
+            y += 22.0
+        # Page 4: Dense List of Figures right after TOC below running header + rule (must stop TOC run!)
+        p_lof = doc.new_page(width=595, height=842)
+        p_lof.insert_text((50, 35), "SPEC 100   TECHNICAL STANDARD", fontsize=8.0, fontname="helv")
+        p_lof.insert_text((50, 52), "_" * 80, fontsize=8.0, fontname="helv")
+        p_lof.insert_text((50, 82), "List of Figures", fontsize=15.0, fontname="hebo")
+        for idx in range(1, 16):
+            p_lof.insert_text((55, 115 + idx * 20), f"Figure {idx} System diagram ............ {idx * 2}", fontsize=9.5, fontname="helv")
+        # Pages 5-9: 5-page Errata table (p.5 headed "Errata" on row 3; p.6-9 headless table rows with trailing page numbers!)
+        for err_i in range(5):
+            pe = doc.new_page(width=595, height=842)
+            pe.insert_text((50, 35), "SPEC 100   TECHNICAL STANDARD", fontsize=8.0, fontname="helv")
+            pe.insert_text((50, 52), "_" * 80, fontsize=8.0, fontname="helv")
+            if err_i == 0:
+                pe.insert_text((50, 82), "Errata", fontsize=15.0, fontname="hebo")
+            else:
+                pe.insert_text((50, 82), "DATE   TYPE   REVISION   PAGE", fontsize=9.0, fontname="hebo")
+            for row_j in range(1, 18):
+                pe.insert_text((55, 110 + row_j * 22), f"2024-01-0{err_i + 1} Editorial fix item {row_j}", fontsize=9.0, fontname="helv")
+                pe.insert_text((510, 110 + row_j * 22), str(10 + err_i * 20 + row_j), fontsize=9.0, fontname="helv")
+        for b_i in range(1, 30):
+            _add_text_page(doc, heading=f"Body Page {b_i}", footer=str(b_i))
+        doc.save(str(pdf))
+
+        # Check prose guard directly on page 2 (index 1)
+        _, _, prose_has_head, _ = bs.toc._score_toc_page_visual(doc[1])
+        self.assertFalse(prose_has_head)
+        # Check List of Figures page 4 (index 3) scores strictly negative despite 15 dotted lines
+        lof_sc, _, _, _ = bs.toc._score_toc_page_visual(doc[3])
+        self.assertLess(lof_sc, 0.0)
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        # Must select ONLY real Table of Contents (page 3), NOT List of Figures (p.4) and NOT 5-page Errata (p.5-9)
+        self.assertEqual(info["toc_pages"], [3])
+
+    def test_offset_model_rejects_errata_fluke_and_prefers_dominant_cluster(self) -> None:
+        # Simulate a 70-page book: dominant offset +10 on pdf_page 11..50 (printed 1..40),
+        # a 2-page Errata fluke on pdf_page 8..9 citing printed 35..36 (off = -27),
+        # AND a genuine 8-page restarted Appendix on pdf_page 61..68 with printed 1..8 (off = +60).
+        feats: list[dict[str, object]] = []
+        for p in range(1, 71):
+            hf: list[int] = []
+            if 11 <= p <= 50:
+                hf.append(p - 10)
+            if p == 8:
+                hf.append(35)
+            elif p == 9:
+                hf.append(36)
+            if 61 <= p <= 68:
+                hf.append(p - 60)
+            feats.append({"pdf_page": p, "hf_nums": hf})
+
+        model = bs.alignment._build_offset_model(feats, {}, toc_pages={3})
+        self.assertEqual(model["global_offset"], 10)
+        anchor_offs = {a[2] for a in model["anchors"]}
+        # Errata negative 2-page fluke (-27) must be filtered out; dominant (+10) & genuine 8p Appendix (+60) kept!
+        self.assertIn(10, anchor_offs)
+        self.assertNotIn(-27, anchor_offs)
+        self.assertIn(60, anchor_offs)
+        self.assertEqual(bs.alignment._predict_pdf_page_from_offset(36, model, 70), (46, True))
+
+        # Even if two exact anchors collide directly in a custom model, strongest cluster MUST win!
+        colliding_model = {
+            "global_offset": 10,
+            "anchors": [(9, 36, -27), (46, 36, 10)],
+            "offset_counts": {10: 40, -27: 2},
+            "offset_clusters": {10: 40, -27: 2},
+            "supported_anchor_count": 2,
+        }
+        self.assertEqual(bs.alignment._predict_pdf_page_from_offset(36, colliding_model, 70), (46, True))
+
+    def test_spelled_out_part_words_promote_level2_and_preserve_front_back(self) -> None:
+        entries = [
+            {"level": 1, "title": "Preface", "pdf_page": 10},
+            {"level": 1, "title": "Part One", "pdf_page": 15},
+            {"level": 2, "title": "Category Basics", "pdf_page": 17},
+            {"level": 2, "title": "Types and Functions", "pdf_page": 30},
+            {"level": 2, "title": "Functors", "pdf_page": 45},
+            {"level": 1, "title": "Part Two", "pdf_page": 65},
+            {"level": 2, "title": "Limits", "pdf_page": 67},
+            {"level": 2, "title": "Yoneda Lemma", "pdf_page": 85},
+            {"level": 1, "title": "Part Three", "pdf_page": 105},
+            {"level": 2, "title": "Adjunctions", "pdf_page": 107},
+            {"level": 2, "title": "Monads", "pdf_page": 125},
+            {"level": 1, "title": "Appendices", "pdf_page": 145},
+            {"level": 2, "title": "Index", "pdf_page": 146},
+        ]
+        self.assertEqual(bs._choose_primary_level(entries, total_pages=155), 2)
+        primaries, _ = bs._extract_primary_and_subs(entries, 2)
+        plan = bs._build_split_plan(155, primaries, [])
+        self.assertEqual(plan[0]["name"], "00_front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 14))
+        # Part One divider (p.15-16) absorbed cleanly into first chapter "Category Basics" (p.15-29)
+        self.assertEqual((plan[1]["start_page"], plan[1]["end_page"]), (15, 29))
+        self.assertIn("category_basics", plan[1]["name"])
+        self.assertEqual(plan[-1]["role"], "back_matter")
+        self.assertEqual((plan[-1]["start_page"], plan[-1]["end_page"]), (145, 155))
+
+    def test_back_matter_multi_index_and_front_matter_technical_docs_with_guards(self) -> None:
+        entries = [
+            {"title": "NIST Standard Title", "pdf_page": 1},
+            {"title": "Abstract", "pdf_page": 4},
+            {"title": "Errata", "pdf_page": 12},
+            {"title": "INTRODUCTION", "pdf_page": 18},
+            {"title": "Database Index", "pdf_page": 30},  # mid-book (<65%) -> must remain chapter!
+            {"title": "Chapter 7: B-Tree Index", "pdf_page": 70},  # numbered -> must remain chapter!
+            {"title": "8. Consumer Price Index", "pdf_page": 80},  # numbered -> must remain chapter!
+            {"title": "Acronyms", "pdf_page": 88},
+            {"title": "Command and Function Index", "pdf_page": 91},
+            {"title": "Python Module Index", "pdf_page": 95},
+            {"title": "Image Credits", "pdf_page": 98},
+        ]
+        plan = bs._build_split_plan(100, entries, [])
+        self.assertEqual(plan[0]["name"], "00_front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 17))
+        by_title = {p["title"]: p["role"] for p in plan}
+        self.assertEqual(by_title["INTRODUCTION"], "chapter")
+        self.assertEqual(by_title["Database Index"], "chapter")
+        self.assertEqual(by_title["Chapter 7: B-Tree Index"], "chapter")
+        self.assertEqual(by_title["8. Consumer Price Index"], "chapter")
+        self.assertEqual(by_title["Acronyms"], "back_matter")
+        self.assertEqual(by_title["Command and Function Index"], "back_matter")
+        self.assertEqual(by_title["Python Module Index"], "back_matter")
+        self.assertEqual(by_title["Image Credits"], "back_matter")
+
 
 if __name__ == "__main__":
     unittest.main()

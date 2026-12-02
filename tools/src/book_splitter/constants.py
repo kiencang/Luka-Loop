@@ -34,9 +34,12 @@ _TOC_HEADING_RE = re.compile(
     r"(?:^|\b)(?:table\s+of\s+contents|brief\s+contents|detailed\s+contents|contents|mục\s+lục|muc\s+luc)(?:\b|$)",
     re.IGNORECASE,
 )
+_TOC_PROSE_MENTION_RE = re.compile(r"\bthe\s+contents\s+of\b", re.IGNORECASE)
 _NON_TOC_LIST_RE = re.compile(
     r"(?:^|\b)(?:list\s+of\s+(?:figures(?:\s+and\s+tables)?|tables(?:\s+and\s+figures)?|"
-    r"illustrations|abbreviations|symbols|acronyms|boxes|maps|plates|charts)|"
+    r"illustrations|abbreviations|symbols|acronyms|boxes|maps|plates|charts|"
+    r"examples|algorithms|(?:code\s+)?listings|changes)|"
+    r"errata|change\s+log|revision\s+history|document\s+history|record\s+of\s+changes|summary\s+of\s+changes|"
     r"danh\s+mục\s+(?:hình|bảng|từ\s+viết\s+tắt))(?:\b|$)",
     re.IGNORECASE,
 )
@@ -51,37 +54,44 @@ _TOC_LINE_TRAILING_PAGE_RE = re.compile(
 _WEAK_TOC_HEAD_END_RE = re.compile(r"[=+\-,({\[<>]$")
 _TOC_DOTTED_RE = re.compile(r"(?:\.{3,}|·{3,})")
 _LONG_DOT_LEADER_RE = re.compile(r"\s*(?:(?:\.\s*){4,}|(?:·\s*){4,}|…{2,})\s*")
-_PART_LABEL_RE = re.compile(r"^(?:part|phần|phan|book|section)\s+(?:[ivxlcdm]+|\d+)\b", re.IGNORECASE)
+_WORD_NUM_PAT = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+_PART_LABEL_RE = re.compile(
+    rf"^(?:part|phần|phan|book|section)\s+(?:[ivxlcdm]+|\d+|{_WORD_NUM_PAT})\b",
+    re.IGNORECASE,
+)
 _BARE_ROMAN_PART_RE = re.compile(
     r"^(?P<rom>(?:X{1,3}(?:IX|IV|V?I{0,3})?|IX|IV|VI{0,3}|I{1,3}))(?:[.:]|\s+[-–—])?\s+[A-ZÀ-Ỹ]"
 )
 _EXPLICIT_CHAPTER_OR_PART_RE = re.compile(
-    r"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+)\b",
+    rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})\b",
     re.IGNORECASE,
 )
 _BODY_START_STOP_RE = re.compile(
-    r"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+)\b|"
+    rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})\b|"
     r"^\d+(?:\.|:)?\s+[A-ZÀ-Ỹ]|^introduction\s*$",
     re.IGNORECASE,
 )
 _CHAPTER_HEADING_RE = re.compile(
-    r"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module|lesson|bài|bai)\s+"
-    r"(?:\d+|[ivxlcdm]+)(?:\b|[:.\-\s])|"
+    rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module|lesson|bài|bai)\s+"
+    rf"(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})(?:\b|[:.\-\s])|"
     r"^(?:appendix|phụ\s+lục|phu\s+luc)(?:\s+[a-z0-9]+)?(?:\b|[:.\-\s])|"
     r"^(?:preface|foreword|introduction|epilogue|references|bibliography|index|glossary|"
     r"lời\s+nói\s+đầu|lời\s+mở\s+đầu|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục)\s*$",
     re.IGNORECASE,
 )
 _BACK_MATTER_RE = re.compile(
-    r"^(?:appendix|appendices|references|bibliography|index|symbol\s+index|glossary|epilogue|afterword|notes|"
-    r"further\s+reading|solutions|answers|answer\s+key|colophon|photo\s+credits|versioning\s+history|"
+    r"^(?:appendix|appendices|references|bibliography|index|symbol\s+index|glossary|acronyms|abbreviations|"
+    r"epilogue|afterword|notes|further\s+reading|solutions|answers|answer\s+key|colophon|"
+    r"(?:photo|image|figure|illustration)\s+credits|versioning\s+history|"
     r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
     re.IGNORECASE,
 )
+_BACK_MATTER_INDEX_SUFFIX_RE = re.compile(r"^[A-Za-zÀ-Ỹ].*\bindex(?:es)?$", re.IGNORECASE)
 _FRONT_MATTER_RE = re.compile(
     r"^(?:cover|title\s+page|half\s+title|copyright|license|dedications?|contributors?|"
     r"contents|table\s+of\s+contents|brief\s+contents|"
     r"list\s+of\s+(?:figures|tables|contributors|abbreviations|acronyms|symbols|boxes|maps|plates|charts)|"
+    r"abstract|keywords|errata|executive\s+summary|revision\s+history|change\s+log|"
     r"preface|foreword|acknowledg(?:e)?ments?|about\s+(?:the|this)\s+(?:author|book)|"
     r"how\s+to\s+use|summary\s+of\s+notation|notation|"
     r"bìa|mục\s+lục|lời\s+nói\s+đầu|lời\s+tựa|lời\s+cảm\s+ơn)\b",
