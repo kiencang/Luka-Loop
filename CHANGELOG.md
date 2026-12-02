@@ -2,6 +2,14 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.62] - 2026-12-02
+### Fixed
+- **Mở rộng độ phủ bộ chia sách PDF (`tools/src/book_splitter/`) qua kiểm thử 10 sách khoa học đa dạng mới (tổng 36 sách thực tế / 21.849 trang):**
+  - **Mục lục in dùng gạch nối dẫn trang & hậu lục `Annex`/`Annexes` (`constants.py`):** mở rộng `_TOC_DOTTED_RE`, `_TOC_LINE_TRAILING_PAGE_RE` và `_LONG_DOT_LEADER_RE` để nhận và nén chuỗi gạch nối/gạch ngang/gạch dưới (`---`, `–––`, `—`, `___`) phổ biến ở ấn phẩm InDesign/UN như IPCC *(vẫn giữ nguyên bộ lọc chặn phép trừ đơn `x - 5`)*; bổ sung `annex`/`annexes` vào danh mục hậu lục và tiêu đề chương.
+  - **Co giãn ngưỡng cụm `global_offset` theo độ dài sách (`alignment.py`):** đặt ngưỡng ủng hộ tối thiểu `min_global_support = max(3, min(12, int(total_pages * 0.04)))` và không dùng các cụm nhiễu nhỏ lẻ khi chưa có `global_offset` tin cậy trên sách dài `>= 80` trang, ngăn 2–3 cặp trùng ngẫu nhiên trên sách xoay ngang 2-up/không số trang làm lệch toàn bộ định vị Tầng 1.
+  - **Lọc bookmark ma `# (APPENDIX) Appendix {-}` của Pandoc / R Bookdown (`toc.py`, `constants.py`):** bổ sung Trường hợp 4 trong `_snap_off_by_one_bookmarks` để loại bỏ mục `Appendix`/`Appendices` trụi bị neo nhầm vào đúng trang mục con L2 của chương liền trước *(không có tiêu đề phụ lục trên `p..p+2` và phía sau còn mục chính kế tiếp)*, giữ trọn trang cuối chương mà không chạm các phụ lục thật.
+  - **Kiểm thử tự động & kiểm chứng không suy thoái (`tests/test_book_splitter.py`):** bổ sung 3 bộ unit test dương/âm tương ứng (tổng 218/218 Python, 17/17 PowerShell 5.1 & PowerShell 7, `ruff` sạch, 36/36 sách thực tế PASS Tầng 0 và 35/35 nhận đúng trang mục lục Tầng 1).
+
 ## [1.1.61] - 2026-12-02
 ### Changed
 - **Chuẩn hóa mẫu bảng phản hồi & bảng xác nhận 4 cột cố định cho skill `split-pdf-book` (`.agents/skills/split-pdf-book/SKILL.md`):** thống nhất tiêu đề 4 cột `STT | Tên phần | Trang PDF | Số trang` cho cả bảng hỏi xác nhận ở Bước 2 lẫn bảng kết quả sau khi chia xong ở Bước 3, bỏ cột `Ghi chú` dư thừa trong bảng và chuyển phần ghi chú *(chương tự tách `> 100` trang hoặc mốc cần kiểm tra)* xuống ngay bên dưới bảng để kết quả nhất quán, gọn gàng qua mọi lượt chạy.
