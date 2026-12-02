@@ -7,12 +7,15 @@ from collections import Counter
 from typing import Any
 
 from .constants import (
+    _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
+    _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
     _LONG_DOT_LEADER_RE,
     _NON_TOC_LIST_RE,
     _PART_LABEL_RE,
+    _STOPWORDS,
     _TOC_DOTTED_RE,
     _TOC_HEADING_RE,
     _TOC_LINE_TRAILING_PAGE_RE,
@@ -24,6 +27,8 @@ from .constants import (
     TOC_SCAN_WINDOW,
     _avg_entry_page_gap,
     _clean_bookmark_title,
+    _entry_numeric_page,
+    _normalize_text,
     _parse_bare_roman_part,
 )
 
@@ -109,7 +114,7 @@ def _extract_primary_and_subs(
     if primary_lvl <= min_lvl:
         primaries = [dict(e) for e in entries if int(e.get("level", 1)) == primary_lvl]
         subs = [dict(e) for e in entries if int(e.get("level", 1)) == primary_lvl + 1]
-        return primaries, subs
+        return _demote_repeated_chapter_end_sections(primaries, subs)
 
     parent_lvl = primary_lvl - 1
     primaries: list[dict[str, Any]] = []
@@ -175,7 +180,160 @@ def _extract_primary_and_subs(
             primaries.append(dict(parent))
             subs.extend(dict(d) for d in direct)
 
-    return primaries, subs
+    return _demote_repeated_chapter_end_sections(primaries, subs)
+
+
+def _demote_repeated_chapter_end_sections(
+    primaries: list[dict[str, Any]],
+    subs: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Demote repeated unnumbered end-of-chapter sections (e.g. `Exercises` after every chapter) into `subs`.
+
+    Never demotes a single back-of-book section (count < 2), numbered chapters, or long (>20p) sections.
+    """
+    if len(primaries) < 3:
+        return primaries, subs
+
+    end_counts: Counter[str] = Counter()
+    for e in primaries:
+        t = str(e.get("title") or "").strip()
+        if not e.get("is_part_divider") and _CHAPTER_END_SECTION_RE.match(t):
+            key = _normalize_text(t, strip_accents=True)
+            if key:
+                end_counts[key] += 1
+
+    repeated_keys = {k for k, cnt in end_counts.items() if cnt >= 2}
+    if not repeated_keys:
+        return primaries, subs
+
+    kept: list[dict[str, Any]] = []
+    demoted: list[dict[str, Any]] = []
+    for idx, e in enumerate(primaries):
+        t = str(e.get("title") or "").strip()
+        key = _normalize_text(t, strip_accents=True)
+        if idx > 0 and not e.get("is_part_divider") and key in repeated_keys:
+            cur_p = _entry_numeric_page(e)
+            nxt_p = _entry_numeric_page(primaries[idx + 1]) if idx + 1 < len(primaries) else None
+            span_ok = (cur_p is None or nxt_p is None) or (0 <= (nxt_p - cur_p) <= 20)
+            if span_ok:
+                demoted.append(dict(e))
+                continue
+        kept.append(e)
+
+    if not demoted:
+        return primaries, subs
+    merged_subs = list(subs) + demoted
+    merged_subs.sort(key=lambda item: _entry_numeric_page(item) or 0)
+    return kept, merged_subs
+
+
+def _page_matches_bookmark_heading(page: Any, title: str, *, top_only: bool = False) -> bool:
+    """Check whether `title` appears on `page` (ignoring running headers/footers)."""
+    q_norm = _normalize_text(title, strip_accents=True)
+    if not q_norm:
+        return False
+    q_toks = [t for t in q_norm.split() if len(t) >= 3 and t not in _STOPWORDS] or q_norm.split()
+    h_pg = max(1.0, float(page.rect.height))
+    raw = page.get_text("dict")
+    for blk in raw.get("blocks", []):
+        if blk.get("type") != 0:
+            continue
+        for ln in blk.get("lines", []):
+            y0n = float(ln["bbox"][1]) / h_pg
+            if y0n < 0.065 or y0n > 0.93:
+                continue
+            if top_only and y0n > 0.35:
+                continue
+            ltxt = _clean_bookmark_title("".join(sp.get("text", "") for sp in ln.get("spans", [])))
+            if not ltxt:
+                continue
+            if top_only and len(ltxt) > 80:
+                continue
+            ln_norm = _normalize_text(ltxt, strip_accents=True)
+            if not ln_norm:
+                continue
+            if ln_norm == q_norm:
+                return True
+            if not top_only and len(q_norm) >= 5 and q_norm in ln_norm:
+                return True
+            if len(ltxt) <= 80:
+                ln_set = set(ln_norm.split())
+                if q_toks and (sum(1 for t in q_toks if t in ln_set) / float(len(q_toks))) >= 0.80:
+                    return True
+    return False
+
+
+def _snap_off_by_one_bookmarks(
+    doc: Any,
+    primaries: list[dict[str, Any]],
+    subs: list[dict[str, Any]],
+    total_pages: int,
+) -> list[dict[str, Any]]:
+    """Auto-correct classic LaTeX `hyperref` off-by-1/2 (or duplicate-anchor) back-matter bookmarks.
+
+    Only adjusts back-matter bookmarks whose own title is completely absent on the target page `p`
+    and appears cleanly at the top of `p+1`/`p+2` (or via direct child start / forward heading on collision).
+    """
+    if not primaries or total_pages <= 1:
+        return primaries
+
+    out = [dict(e) for e in primaries]
+    for idx, entry in enumerate(out):
+        if entry.get("is_part_divider"):
+            continue
+        title = str(entry.get("title") or "").strip()
+        if not title:
+            continue
+        is_bm = bool(_BACK_MATTER_RE.match(title)) or bool(_BACK_MATTER_INDEX_SUFFIX_RE.match(title))
+        if not is_bm:
+            continue
+
+        p = int(entry["pdf_page"])
+        if p < 1 or p >= total_pages:
+            continue
+        if _page_matches_bookmark_heading(doc[p - 1], title, top_only=False):
+            continue
+
+        # Upper bound: strictly before the next primary bookmark that sits strictly after `p`
+        upper_bound = total_pages
+        for nxt in out[idx + 1 :]:
+            np = int(nxt["pdf_page"])
+            if np > p:
+                upper_bound = np - 1
+                break
+
+        prev_p = int(out[idx - 1]["pdf_page"]) if idx > 0 else 0
+        # Case 1: Duplicate broken anchor collision (e.g. Index & Bibliography both anchored to last Appendix page)
+        if idx > 0 and p <= prev_p and prev_p < upper_bound:
+            scan_hi = min(upper_bound, prev_p + 60)
+            for cand_p in range(prev_p + 1, scan_hi + 1):
+                if _page_matches_bookmark_heading(doc[cand_p - 1], title, top_only=True):
+                    entry["pdf_page"] = cand_p
+                    break
+            continue
+
+        # Case 2: Wrapper back-matter bookmark (e.g. "Appendices") sitting on last prose page of previous chapter
+        # right before its own direct child bookmark at p+1 or p+2.
+        child_pages = sorted(
+            int(s["pdf_page"])
+            for s in subs
+            if p < int(s["pdf_page"]) <= min(upper_bound, p + 2)
+        )
+        if child_pages:
+            cur_txt = (doc[p - 1].get_text("text") or "").strip()
+            if len(cur_txt) >= 80:
+                entry["pdf_page"] = child_pages[0]
+                continue
+
+        # Case 3: Standard LaTeX off-by-1/2 snap (heading absent on p, crisp top heading on p+1 or p+2)
+        for cand_p in (p + 1, p + 2):
+            if cand_p > upper_bound:
+                break
+            if _page_matches_bookmark_heading(doc[cand_p - 1], title, top_only=True):
+                entry["pdf_page"] = cand_p
+                break
+
+    return out
 
 
 def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[bool, list[dict[str, Any]], int]:

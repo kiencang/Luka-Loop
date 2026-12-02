@@ -13,10 +13,75 @@ from .constants import (
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
     _PART_LABEL_RE,
+    _STOPWORDS,
     DEFAULT_MAX_CHAPTER_PAGES,
+    _clean_bookmark_title,
+    _normalize_text,
     _parse_bare_roman_part,
     _slugify_segment,
 )
+
+
+def _find_heading_y_norm(
+    page_num: int,
+    title: str,
+    *,
+    doc: Any = None,
+    features: list[dict[str, Any]] | None = None,
+) -> float | None:
+    """Return normalized vertical start (`0.0=top .. 1.0=bottom`) of `title` on `page_num`, or `None`."""
+    q_norm = _normalize_text(title, strip_accents=True)
+    if not q_norm:
+        return None
+    q_toks = [t for t in q_norm.split() if len(t) >= 3 and t not in _STOPWORDS] or q_norm.split()
+
+    if doc is not None and 1 <= page_num <= len(doc):
+        pg = doc[page_num - 1]
+        h_pg = max(1.0, float(pg.rect.height))
+        best_y: float | None = None
+        for blk in pg.get_text("dict").get("blocks", []):
+            if blk.get("type") != 0:
+                continue
+            for ln in blk.get("lines", []):
+                y0n = float(ln["bbox"][1]) / h_pg
+                if y0n < 0.065 or y0n > 0.93:
+                    continue
+                ltxt = _clean_bookmark_title("".join(sp.get("text", "") for sp in ln.get("spans", [])))
+                ln_norm = _normalize_text(ltxt, strip_accents=True)
+                if not ln_norm:
+                    continue
+                if (len(q_norm) >= 5 and q_norm in ln_norm) or ln_norm == q_norm:
+                    if best_y is None or y0n < best_y:
+                        best_y = y0n
+                    continue
+                ln_set = set(ln_norm.split())
+                if q_toks and (sum(1 for t in q_toks if t in ln_set) / float(len(q_toks))) >= 0.60:
+                    if best_y is None or y0n < best_y:
+                        best_y = y0n
+        return best_y
+
+    if features is not None and 1 <= page_num <= len(features):
+        feat = features[page_num - 1]
+        best_y = None
+        for h in feat.get("headings", []):
+            y0n = float(h.get("y0", 0.5))
+            if y0n < 0.065 or y0n > 0.93:
+                continue
+            hn = str(h.get("norm_ascii") or "")
+            if not hn:
+                continue
+            if (len(q_norm) >= 5 and q_norm in hn) or hn == q_norm:
+                if best_y is None or y0n < best_y:
+                    best_y = y0n
+                continue
+            h_set = h.get("tokens_ascii") or frozenset(hn.split())
+            if q_toks and (sum(1 for t in q_toks if t in h_set) / float(len(q_toks))) >= 0.60:
+                if best_y is None or y0n < best_y:
+                    best_y = y0n
+        return best_y
+
+    return None
+
 
 def _find_best_subsplit_page(
     start_p: int,
@@ -25,16 +90,41 @@ def _find_best_subsplit_page(
     subsections: list[dict[str, Any]],
     features: list[dict[str, Any]] | None,
     body_size: float,
+    *,
+    doc: Any = None,
+    min_allowed: int | None = None,
+    max_allowed: int | None = None,
 ) -> tuple[int, str, str]:
     """Choose the cleanest split start page near `target_p` inside `(start_p, end_p]`."""
     window = max(5, int((end_p - start_p + 1) * 0.22))
     lo = max(start_p + 1, target_p - window)
     hi = min(end_p, target_p + window)
+    if min_allowed is not None:
+        lo = max(lo, min_allowed)
+    if max_allowed is not None:
+        hi = min(hi, max_allowed)
 
-    # Priority 1: Level-2 subsection boundary closest to target_p
+    # Priority 1: Level-2 subsection boundary inside `[lo, hi]`, strongly preferring subsections
+    # that open cleanly near the top of their page (`y <= 0.18..0.30`) over mid/bottom-page starts.
     valid_subs = [s for s in subsections if lo <= int(s["pdf_page"]) <= hi]
     if valid_subs:
-        chosen = min(valid_subs, key=lambda s: abs(int(s["pdf_page"]) - target_p))
+        def _sub_cost(sub: dict[str, Any]) -> tuple[float, int]:
+            sp = int(sub["pdf_page"])
+            dist_norm = abs(sp - target_p) / float(max(1, window))
+            y_norm = _find_heading_y_norm(sp, str(sub.get("title") or ""), doc=doc, features=features)
+            if y_norm is None:
+                y_pen = 0.25
+            elif y_norm <= 0.25:
+                y_pen = 0.0
+            elif y_norm <= 0.38:
+                y_pen = 0.25
+            elif y_norm <= 0.60:
+                y_pen = 0.75
+            else:
+                y_pen = 1.35
+            return (0.60 * dist_norm + y_pen, abs(sp - target_p))
+
+        chosen = min(valid_subs, key=_sub_cost)
         return int(chosen["pdf_page"]), "subsection", str(chosen.get("title", ""))
 
     # Priority 2: Prominent heading near top of page (from extracted page features)
@@ -70,6 +160,8 @@ def _subdivide_long_chapter(
     subsections: list[dict[str, Any]],
     features: list[dict[str, Any]] | None,
     body_size: float,
+    *,
+    doc: Any = None,
 ) -> list[dict[str, Any]]:
     """Split a chapter exceeding `max_chapter_pages` into `k = ceil(len / max)` balanced parts."""
     count = end_p - start_p + 1
@@ -103,7 +195,15 @@ def _subdivide_long_chapter(
             reason = "midpoint"
         else:
             cand_p, reason, _ = _find_best_subsplit_page(
-                cur_start, end_p, target_p, subsections, features, body_size
+                cur_start,
+                end_p,
+                target_p,
+                subsections,
+                features,
+                body_size,
+                doc=doc,
+                min_allowed=min_allowed,
+                max_allowed=max_allowed,
             )
             if min_allowed <= cand_p <= max_allowed:
                 chosen_p = cand_p
@@ -148,6 +248,7 @@ def _build_split_plan(
     features: list[dict[str, Any]] | None = None,
     body_size: float = 10.0,
     page_label_hints: dict[str, Any] | None = None,
+    doc: Any = None,
 ) -> list[dict[str, Any]]:
     """Build a contiguous 1..total_pages split plan with separate Front/Back matter and >100p auto-split."""
     # Sort and deduplicate identical start pages (preferring a real chapter over a same-page Part divider)
@@ -285,6 +386,7 @@ def _build_split_plan(
             chapter_subs,
             features,
             body_size,
+            doc=doc,
         )
         for sp in sub_parts:
             slug = _slugify_segment(sp["title"])
@@ -313,6 +415,7 @@ def _validate_and_normalize_parts(
     max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
     features: list[dict[str, Any]] | None = None,
     body_size: float = 10.0,
+    doc: Any = None,
 ) -> list[dict[str, Any]]:
     """Validate 100% contiguous page conservation (1..total_pages, 0 gaps, 0 overlaps) and enforce <=max_chapter_pages."""
     if not raw_parts:
@@ -386,6 +489,7 @@ def _validate_and_normalize_parts(
                 subs,
                 features,
                 body_size,
+                doc=doc,
             )
             for sp in sub_list:
                 slug = _slugify_segment(sp["title"])

@@ -47,6 +47,7 @@ from .toc import (
     _detect_printed_toc_pages,
     _extract_bounded_pages_text,
     _extract_primary_and_subs,
+    _snap_off_by_one_bookmarks,
     _validate_embedded_toc,
 )
 
@@ -120,6 +121,7 @@ def inspect_book(
         toc_ok, norm_toc, primary_lvl = _validate_embedded_toc(raw_toc, total_pages)
         if toc_ok:
             primaries, subs = _extract_primary_and_subs(norm_toc, primary_lvl)
+            primaries = _snap_off_by_one_bookmarks(doc, primaries, subs, total_pages)
             # Emit compact primary-level bookmarks (plus parent Part level when primary_lvl > 1)
             # while still retaining `subs` internally for >100p chapter auto-subdivision.
             display_toc = [e for e in norm_toc if e["level"] <= primary_lvl]
@@ -155,6 +157,7 @@ def inspect_book(
                 features=feats,
                 body_size=body_sz,
                 page_label_hints=page_label_hints,
+                doc=doc,
             )
 
             payload = {
@@ -409,6 +412,7 @@ def resolve_split(
             features=features,
             body_size=body_size,
             page_label_hints=page_label_hints,
+            doc=doc,
         )
 
         conf_counts = Counter(r["confidence"] for r in resolved_primaries)
@@ -588,6 +592,7 @@ def split_book(
             max_chapter_pages=max_chapter_pages,
             features=feats,
             body_size=body_sz,
+            doc=doc,
         )
 
         # Final 100% conservation assertion after any auto-subdivision

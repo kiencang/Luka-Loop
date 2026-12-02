@@ -2,6 +2,19 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [Unreleased]
+### Changed
+- **Tái cấu trúc `tools/src/book_splitter.py` thành package phân tầng một chiều `tools/src/book_splitter/`:** tách mã nguồn bộ chia sách (~3.000 dòng) thành 7 module tách biệt trách nhiệm không vòng phụ thuộc (`constants`, `confinement`, `features`, `toc`, `alignment`, `planner`, `actions` + `__init__.py` giữ nguyên toàn bộ giao diện công khai); đồng bộ tài liệu kiến trúc trong `dev/DEVELOPMENT.md`, `README.md` và `THIRD_PARTY_LICENSES.md`.
+
+### Fixed
+- **Nâng cao độ chính xác chia sách trên 26 sách học thuật/kỹ thuật đa dạng (17.508 trang, cả Tầng 0, Tầng 1 và kiểm chứng trực quan từng ranh giới trang):**
+  - **Tầng 1 — Tách cột Mục lục in 2 cột & ưu tiên Mục lục có tiêu đề (`toc.py`, `constants.py`):** tách riêng cột trái/phải qua rãnh dọc giữa trang (tránh nối liền 2 chương trên cùng dòng như sách FAA) và nén chuỗi chấm dẫn dài giúp tiết kiệm ~40–50% token; mở rộng nhận diện bảng không phải mục lục (`Errata`, `Change Log`, `Revision/Document History`, `List of Examples/Algorithms/Listings`) trong cửa sổ 5 dòng đầu (`y <= 0,25`) với phạt âm mạnh và ưu tiên chuỗi mục lục có tiêu đề `Contents`/`Table of Contents` thực sự (chặn câu văn thường *"the contents of..."*).
+  - **Tầng 1 — Lọc cụm offset nhiễu & ưu tiên cụm neo chủ đạo (`alignment.py`):** loại bỏ các cụm nhảy xa nhỏ lẻ sinh ra từ bảng `Errata`/tra cứu ở đầu sách, luôn ưu tiên neo thuộc cụm có số lượng ủng hộ lớn nhất khi trùng `printed_page`, và luôn đưa ứng viên `printed_page + global_offset` vào tập DP.
+  - **Tầng 0 — Cây Bookmark pha cấp, `Part` viết bằng chữ & phần đầu/cuối sách (`toc.py`, `planner.py`, `constants.py`):** bảo toàn chương L1 độc lập đứng trước `Part I` trong cây pha cấp (chuyển con L2 vào `subs`), nâng trần nhận diện lên 12 Part / 20 mục L1, nhận diện nhãn `Part`/`Chapter` viết bằng chữ tiếng Anh (`One`–`Twelve`), bổ sung nhìn trước mốc đầu sách an toàn cho sách mở đầu bằng tên sách/tài liệu kỹ thuật (`Abstract`, `Keywords`, `Errata`, `Executive Summary`, `Revision History`, `Change Log`) mà vẫn chặn trước `Chapter 1` / `Introduction` / mục dài `>= 12` trang, đồng thời gán đúng `back_matter` cho các chỉ mục phụ cuối sách (`Variable/Concept/Command/Python Module Index`, `Acronyms`, `Image Credits`) với chốt chặn không chạm chương đánh số hay giữa sách.
+  - **Tự hiệu chỉnh bookmark LaTeX lệch trang & gộp mục `Exercises` lặp lại (`toc.py`, `actions.py`):** tự động đẩy tiến `+1..+2` trang với các bookmark cuối sách bị lệch sang trang cuối chương liền trước (lỗi kinh điển của LaTeX `hyperref` trên `Index`, `Bibliography`, `Appendices`) kèm khôi phục khi 2 mục cuối sách trỏ trùng 1 trang lỗi; tự giáng các mục cuối chương không đánh số lặp lại `>= 2` lần (`Exercises`, `Problems`, `Review Questions`, `Summary`, `Further Reading`…) xuống `subs` để giữ bài tập nằm trọn trong chương chứa chúng.
+  - **Chọn điểm tự chia nhỏ chương `> 100` trang theo vị trí đầu trang (`planner.py`):** ưu tiên mốc tiểu mục mở đầu ở phần trên trang (`y <= 0,25`, đọc thuần tọa độ chữ không render ảnh) bên trong cửa sổ khả thi `[min_allowed, max_allowed]`, tránh cắt vào tiểu mục nằm giữa/cuối trang và giữ cân bằng độ dài giữa các phần.
+  - **Kiểm thử tự động:** bổ sung 10 unit test dương + âm trong `tests/test_book_splitter.py` (tổng 26 test cho `book_splitter`, 211/211 Python, 17/17 PowerShell 5.1 & PowerShell 7).
+
 ## [1.1.58] - 2026-12-01
 ### Added
 - **Skill chia sách PDF tiêu chuẩn thông minh (`split-pdf-book`):**

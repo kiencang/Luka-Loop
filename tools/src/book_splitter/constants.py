@@ -87,6 +87,13 @@ _BACK_MATTER_RE = re.compile(
     re.IGNORECASE,
 )
 _BACK_MATTER_INDEX_SUFFIX_RE = re.compile(r"^[A-Za-zÀ-Ỹ].*\bindex(?:es)?$", re.IGNORECASE)
+_CHAPTER_END_SECTION_RE = re.compile(
+    r"^(?:exercises?|problems?|problem\s+sets?|review\s+questions?|study\s+questions?|"
+    r"discussion\s+questions?|key\s+terms?|chapter\s+summary|summary|conclusions?|"
+    r"further\s+reading|suggested\s+reading|bibliographical\s+(?:remarks?|notes?)|"
+    r"historical\s+notes?|notes\s+and\s+references?|references?\s+and\s+notes?)\s*$",
+    re.IGNORECASE,
+)
 _FRONT_MATTER_RE = re.compile(
     r"^(?:cover|title\s+page|half\s+title|copyright|license|dedications?|contributors?|"
     r"contents|table\s+of\s+contents|brief\s+contents|"

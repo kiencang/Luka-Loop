@@ -1054,6 +1054,111 @@ class TestBookSplitter(unittest.TestCase):
         self.assertEqual(by_title["Python Module Index"], "back_matter")
         self.assertEqual(by_title["Image Credits"], "back_matter")
 
+    def test_subsplit_prefers_top_of_page_subsection_over_bottom_page_midpoint(self) -> None:
+        pdf = self.root / "input" / "subsplit_top_pref.pdf"
+        doc = pymupdf.open()
+        for p in range(1, 131):
+            pg = doc.new_page(width=595, height=842)
+            pg.insert_text((50, 36), "RUNNING HEADER TEXT", fontsize=8.0, fontname="helv")
+            if p == 70:
+                # Midpoint page, but subsection heading starts near the very bottom (y ~ 0.87)
+                pg.insert_text((50, 120), "Continuation of previous section body text.", fontsize=10.5, fontname="helv")
+                pg.insert_text((50, 735), "2.4 Bottom Page Subsection", fontsize=13.0, fontname="hebo")
+            elif p == 76:
+                # 6 pages away (still well within window & <=100p), starts cleanly at top (y ~ 0.11)
+                pg.insert_text((50, 92), "2.5 Clean Top Opener", fontsize=13.0, fontname="hebo")
+                pg.insert_text((50, 125), "Fresh section content starts cleanly here.", fontsize=10.5, fontname="helv")
+            else:
+                pg.insert_text((50, 110), f"Body text on page {p}.", fontsize=10.5, fontname="helv")
+        doc.save(str(pdf))
+
+        primaries = [
+            {"title": "Chapter 1 Intro", "pdf_page": 1},
+            {"title": "Chapter 2 Massive Reference", "pdf_page": 11},
+        ]
+        subs = [
+            {"title": "2.4 Bottom Page Subsection", "pdf_page": 70},
+            {"title": "2.5 Clean Top Opener", "pdf_page": 76},
+        ]
+        plan = bs._build_split_plan(130, primaries, subs, max_chapter_pages=100, doc=doc)
+        doc.close()
+
+        part2b = [p for p in plan if "Part 2/2" in p["title"]][0]
+        # Must prefer clean top-of-page p.76 over bottom-of-page midpoint p.70!
+        self.assertEqual(part2b["start_page"], 76)
+        self.assertEqual(part2b["split_basis"], "subsection")
+
+    def test_snap_off_by_one_and_duplicate_back_matter_bookmarks_with_guard(self) -> None:
+        pdf = self.root / "input" / "latex_offby1.pdf"
+        doc = pymupdf.open()
+        for p in range(1, 22):
+            pg = doc.new_page(width=595, height=842)
+            if p <= 9:
+                pg.insert_text(
+                    (50, 100),
+                    f"Chapter 1 Body prose content on page {p}. " + ("More text about algebra. " * 6),
+                    fontsize=10.5,
+                    fontname="helv",
+                )
+            elif p in (10, 11, 12, 13):
+                pg.insert_text((50, 95), "Glossary" if p == 10 else f"Glossary terms page {p}", fontsize=14.0 if p == 10 else 10.5, fontname="hebo" if p == 10 else "helv")
+            elif p in (14, 15, 16, 17):
+                pg.insert_text((50, 95), "Index" if p == 14 else f"Index entries page {p}", fontsize=15.0 if p == 14 else 10.5, fontname="hebo" if p == 14 else "helv")
+            elif p in (18, 19):
+                pg.insert_text((50, 95), "Bibliography" if p == 18 else "References continued", fontsize=15.0 if p == 18 else 10.5, fontname="hebo" if p == 18 else "helv")
+            elif p == 20:
+                pg.insert_text((50, 95), "Colophon", fontsize=14.0, fontname="hebo")
+            else:
+                pg.insert_text((50, 95), "Final blank/notes page", fontsize=10.0, fontname="helv")
+        # Classic LaTeX hyperref bugs: Appendices anchored on last Ch.1 page (p.9),
+        # Index & Bibliography BOTH anchored on p.12 (Glossary!), while Colophon is already right (p.20).
+        doc.set_toc(
+            [
+                [1, "Chapter 1 Foundations", 1],
+                [1, "Appendices", 9],
+                [2, "Glossary", 10],
+                [1, "Index", 12],
+                [1, "Bibliography", 12],
+                [1, "Colophon", 20],
+            ]
+        )
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        by_title = {p["title"]: p["start_page"] for p in info["suggested_plan"]}
+        self.assertEqual(by_title["Chapter 1 Foundations"], 1)
+        self.assertEqual(by_title["Appendices"], 10)
+        self.assertEqual(by_title["Index"], 14)
+        self.assertEqual(by_title["Bibliography"], 18)
+        self.assertEqual(by_title["Colophon"], 20)
+
+    def test_demote_repeated_chapter_end_exercises_and_keep_single_back_sections(self) -> None:
+        entries = [
+            {"level": 1, "title": "Part I Core", "pdf_page": 10},
+            {"level": 2, "title": "1 Linear Algebra", "pdf_page": 12},
+            {"level": 2, "title": "Exercises", "pdf_page": 45},
+            {"level": 2, "title": "2 Analytic Geometry", "pdf_page": 50},
+            {"level": 2, "title": "Exercises", "pdf_page": 82},
+            {"level": 2, "title": "3 Vector Calculus", "pdf_page": 85},
+            {"level": 2, "title": "Exercises", "pdf_page": 118},
+            {"level": 1, "title": "Part II Applied", "pdf_page": 122},
+            {"level": 2, "title": "4 Regression", "pdf_page": 124},
+            {"level": 2, "title": "Chapter 5: Exercises", "pdf_page": 150},  # numbered -> MUST keep!
+            {"level": 1, "title": "Conclusion", "pdf_page": 175},  # single occurrence -> MUST keep!
+            {"level": 1, "title": "Further Reading", "pdf_page": 176},  # single occurrence -> MUST keep!
+            {"level": 1, "title": "Index", "pdf_page": 182},
+        ]
+        self.assertEqual(bs._choose_primary_level(entries, total_pages=190), 2)
+        primaries, subs = bs._extract_primary_and_subs(entries, 2)
+        p_titles = [p["title"] for p in primaries]
+        self.assertNotIn("Exercises", p_titles)
+        self.assertIn("Chapter 5: Exercises", p_titles)
+        self.assertIn("Conclusion", p_titles)
+        self.assertIn("Further Reading", p_titles)
+        self.assertEqual(sum(1 for s in subs if s["title"] == "Exercises"), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
