@@ -1,4 +1,4 @@
-"""Comprehensive tests for smart standard-PDF book splitting (`tools/src/book_splitter.py`)."""
+"""Comprehensive tests for smart standard-PDF book splitting (`tools/src/book_splitter/`)."""
 
 from __future__ import annotations
 
@@ -729,14 +729,14 @@ class TestBookSplitter(unittest.TestCase):
         out_root.mkdir(parents=True, exist_ok=True)
         for suffix in ("", "_2", "_3"):
             (out_root / f"captest{suffix}").mkdir()
-        orig_cap = bs.MAX_SUBDIR_COLLISIONS
+        orig_cap = bs.constants.MAX_SUBDIR_COLLISIONS
         try:
-            bs.MAX_SUBDIR_COLLISIONS = 3
+            bs.constants.MAX_SUBDIR_COLLISIONS = 3
             with self.assertRaises(RuntimeError) as ctx:
                 bs._choose_unique_book_subdir(out_root, "captest")
             self.assertIn("Too many output directory collisions", str(ctx.exception))
         finally:
-            bs.MAX_SUBDIR_COLLISIONS = orig_cap
+            bs.constants.MAX_SUBDIR_COLLISIONS = orig_cap
 
         # 5. SplitBook stdout file list summarizes cleanly above MAX_SPLIT_STDOUT_FILES
         mini_pdf = self.root / "input" / "mini_cap.pdf"
@@ -755,16 +755,16 @@ class TestBookSplitter(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        orig_files_cap = bs.MAX_SPLIT_STDOUT_FILES
+        orig_files_cap = bs.constants.MAX_SPLIT_STDOUT_FILES
         buf_spl = io.StringIO()
         try:
-            bs.MAX_SPLIT_STDOUT_FILES = 2
+            bs.constants.MAX_SPLIT_STDOUT_FILES = 2
             with contextlib.redirect_stdout(buf_spl):
                 res = bs.split_book(mini_pdf, mini_spec, out_dir=out_root, repo_root=self.root)
             self.assertEqual(len(res["parts"]), 4)
             self.assertIn("2 more files written", buf_spl.getvalue())
         finally:
-            bs.MAX_SPLIT_STDOUT_FILES = orig_files_cap
+            bs.constants.MAX_SPLIT_STDOUT_FILES = orig_files_cap
 
     def test_two_column_printed_toc_separated_and_dot_leaders_compacted(self) -> None:
         pdf = self.root / "input" / "twocol_toc.pdf"

@@ -1,0 +1,621 @@
+"""Tier 0 embedded bookmark validation/flattening and Tier 1 visual printed-TOC detection (1-col & 2-col)."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from typing import Any
+
+from .constants import (
+    _BACK_MATTER_RE,
+    _EXPLICIT_CHAPTER_OR_PART_RE,
+    _FRONT_MATTER_RE,
+    _LONG_DOT_LEADER_RE,
+    _NON_TOC_LIST_RE,
+    _PART_LABEL_RE,
+    _TOC_DOTTED_RE,
+    _TOC_HEADING_RE,
+    _TOC_LINE_TRAILING_PAGE_RE,
+    _TOC_PAGE_TOKEN_RE,
+    _WEAK_TOC_HEAD_END_RE,
+    MAX_TOC_BYTES_OUT,
+    MAX_TOC_PAGES_OUT,
+    TOC_SCAN_WINDOW,
+    _avg_entry_page_gap,
+    _clean_bookmark_title,
+    _parse_bare_roman_part,
+)
+
+def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -> int:
+    """Choose level 1 by default; promote to level 2 when level 1 only holds Part dividers."""
+    _ = total_pages
+    by_level: Counter[int] = Counter(int(e.get("level", 1)) for e in entries)
+    if not by_level:
+        return 1
+    min_lvl = min(by_level)
+    lvl1 = [e for e in entries if int(e.get("level", 1)) == min_lvl]
+    lvl2 = [e for e in entries if int(e.get("level", 1)) == min_lvl + 1]
+    if not lvl2:
+        return min_lvl
+
+    non_fb_lvl1 = [
+        e
+        for e in lvl1
+        if not _FRONT_MATTER_RE.match((e.get("title") or "").strip())
+        and not _BACK_MATTER_RE.match((e.get("title") or "").strip())
+    ]
+
+    # Case 1: Explicit Part / Section / Book wrappers (e.g. "Part I", "Phần 1"),
+    # or unlabeled <=3 top-level wrappers whose level-2 children have chapter-sized spans (>= 8p avg)
+    part_like = sum(1 for e in lvl1 if _PART_LABEL_RE.match((e.get("title") or "").strip()))
+    if (
+        len(non_fb_lvl1) <= 12
+        and len(lvl1) <= 20
+        and len(lvl2) >= max(4, part_like * 2)
+        and part_like >= max(2, len(non_fb_lvl1) // 2)
+    ):
+        return min_lvl + 1
+    if len(lvl1) <= 3 and len(lvl2) >= 6:
+        avg_lvl2 = _avg_entry_page_gap(lvl2)
+        if avg_lvl2 is not None and avg_lvl2 >= 8.0:
+            return min_lvl + 1
+
+    # Case 2: Strict 3-condition structural check for LaTeX-style bare Roman Parts ("I ...", "II ...")
+    #   (a) >= 2 entries in lvl1 form an ordered Roman sequence starting at I (1 -> 2 -> ...)
+    #   (b) compact top level (<= 8 non-front/back, <= 12 total) and >= 2x as many lvl2 chapters under them
+    #   (c) average page span per lvl2 chapter under those Roman Parts >= 8.0 pages
+    roman_vals: list[int] = []
+    for e in lvl1:
+        rv = _parse_bare_roman_part(str(e.get("title") or ""))
+        if rv is not None:
+            roman_vals.append(rv)
+    expected_rom = 1
+    for rv in roman_vals:
+        if rv == expected_rom:
+            expected_rom += 1
+    roman_seq_len = expected_rom - 1
+
+    if (
+        roman_seq_len >= 2
+        and len(non_fb_lvl1) <= 8
+        and len(lvl1) <= 12
+        and roman_seq_len >= max(2, len(non_fb_lvl1) // 2)
+    ):
+        roman_lvl2: list[dict[str, Any]] = []
+        in_roman_part = False
+        for e in entries:
+            lvl = int(e.get("level", 1))
+            if lvl == min_lvl:
+                in_roman_part = _parse_bare_roman_part(str(e.get("title") or "")) is not None
+            elif lvl == min_lvl + 1 and in_roman_part:
+                roman_lvl2.append(e)
+        if len(roman_lvl2) >= max(4, roman_seq_len * 2):
+            avg_rom = _avg_entry_page_gap(roman_lvl2)
+            if avg_rom is not None and avg_rom >= 8.0:
+                return min_lvl + 1
+
+    return min_lvl
+
+
+def _extract_primary_and_subs(
+    entries: list[dict[str, Any]],
+    primary_lvl: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract primary chapter list and subsection list, preserving Part dividers and standalone lvl1 front/back."""
+    if not entries:
+        return [], []
+    min_lvl = min(int(e.get("level", 1)) for e in entries)
+    if primary_lvl <= min_lvl:
+        primaries = [dict(e) for e in entries if int(e.get("level", 1)) == primary_lvl]
+        subs = [dict(e) for e in entries if int(e.get("level", 1)) == primary_lvl + 1]
+        return primaries, subs
+
+    parent_lvl = primary_lvl - 1
+    primaries: list[dict[str, Any]] = []
+    subs: list[dict[str, Any]] = []
+
+    parent_titles = [str(e.get("title") or "").strip() for e in entries if int(e.get("level", 1)) == parent_lvl]
+    has_labeled_parts = any(
+        _PART_LABEL_RE.match(t) or (_parse_bare_roman_part(t) is not None) for t in parent_titles
+    )
+
+    idx = 0
+    n = len(entries)
+    # Any primary-level entries before the first parent_lvl node
+    while idx < n and int(entries[idx].get("level", 1)) != parent_lvl:
+        lvl = int(entries[idx].get("level", 1))
+        if lvl == primary_lvl:
+            primaries.append(dict(entries[idx]))
+        elif lvl == primary_lvl + 1:
+            subs.append(dict(entries[idx]))
+        idx += 1
+
+    while idx < n:
+        parent = entries[idx]
+        idx += 1
+        desc: list[dict[str, Any]] = []
+        while idx < n and int(entries[idx].get("level", 1)) != parent_lvl:
+            desc.append(entries[idx])
+            idx += 1
+
+        direct = [d for d in desc if int(d.get("level", 1)) == primary_lvl]
+        grand = [d for d in desc if int(d.get("level", 1)) == primary_lvl + 1]
+        p_title = str(parent.get("title") or "").strip()
+        is_fb = bool(_FRONT_MATTER_RE.match(p_title) or _BACK_MATTER_RE.match(p_title))
+        is_labeled_part = bool(_PART_LABEL_RE.match(p_title) or (_parse_bare_roman_part(p_title) is not None))
+
+        if has_labeled_parts:
+            # In mixed-level trees (e.g. Chapter 1 "Introduction" at L1 before "Part I"),
+            # ONLY unwrap genuine Part wrappers; keep standalone L1 chapters intact and route their L2 children to subs.
+            unwrap_parent = bool(direct and is_labeled_part and not is_fb)
+        else:
+            decimal_sub_cnt = sum(
+                1 for d in direct if re.match(r"^\d+\.\d+\b", str(d.get("title") or "").strip())
+            )
+            looks_like_chapter = bool(
+                _EXPLICIT_CHAPTER_OR_PART_RE.match(p_title)
+                or re.match(r"^\d+(?:\.|:)?\s+", p_title)
+                or re.match(r"^introduction\b", p_title, re.IGNORECASE)
+            )
+            unwrap_parent = bool(
+                direct and not is_fb and not looks_like_chapter and decimal_sub_cnt < max(1, len(direct) // 2)
+            )
+
+        if unwrap_parent:
+            # Parent is a Part wrapper: emit it as a Part divider so 0-2p dividers absorb cleanly
+            # into the first chapter while >2p Part intros remain preserved.
+            p_div = dict(parent)
+            p_div["is_part_divider"] = True
+            primaries.append(p_div)
+            primaries.extend(dict(d) for d in direct)
+            subs.extend(dict(g) for g in grand)
+        else:
+            # Standalone lvl1 section (Front Matter, Chapter 1 Introduction, Solutions, Appendix, Index)
+            primaries.append(dict(parent))
+            subs.extend(dict(d) for d in direct)
+
+    return primaries, subs
+
+
+def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[bool, list[dict[str, Any]], int]:
+    """Validate `doc.get_toc()` and return `(is_valid, normalized_entries, recommended_split_level)`."""
+    if not raw_toc or total_pages <= 0:
+        return False, [], 1
+
+    cleaned: list[dict[str, Any]] = []
+    for item in raw_toc:
+        if len(item) < 3:
+            continue
+        lvl = max(1, int(item[0]))
+        title = _clean_bookmark_title(item[1])
+        page = int(item[2])
+        if not title or page < 1 or page > total_pages:
+            continue
+        cleaned.append({"level": lvl, "title": title, "pdf_page": page})
+
+    if len(cleaned) < 2:
+        return False, [], 1
+
+    distinct_pages = {e["pdf_page"] for e in cleaned}
+    if len(distinct_pages) < 2:
+        return False, [], 1
+
+    # Check monotonicity across primary-level candidates
+    primary_lvl = _choose_primary_level(cleaned, total_pages=total_pages)
+    primaries, _ = _extract_primary_and_subs(cleaned, primary_lvl)
+    if len(primaries) < 2:
+        primaries = cleaned
+        primary_lvl = min(e["level"] for e in cleaned)
+
+    non_decreasing = sum(
+        1 for i in range(len(primaries) - 1) if primaries[i + 1]["pdf_page"] >= primaries[i]["pdf_page"]
+    )
+    if len(primaries) > 1 and (non_decreasing / float(len(primaries) - 1)) < 0.85:
+        return False, [], 1
+
+    max_p = max(e["pdf_page"] for e in primaries)
+    if total_pages >= 20 and max_p < int(total_pages * 0.25):
+        return False, [], 1
+
+    # Keep only primary_lvl (plus wrapping Part level above and subsection level below)
+    keep_levels = {primary_lvl, primary_lvl + 1}
+    if primary_lvl > 1:
+        keep_levels.add(primary_lvl - 1)
+    filtered = [e for e in cleaned if e["level"] in keep_levels]
+    return True, filtered, primary_lvl
+
+
+def _group_frags_into_visual_rows(
+    frags: list[dict[str, Any]],
+    *,
+    page_h: float,
+    col_left: float,
+    col_right: float,
+) -> list[dict[str, Any]]:
+    """Group text fragments within a single column `[col_left, col_right]` into horizontal rows by y-coordinate."""
+    if not frags:
+        return []
+    col_w = max(1.0, col_right - col_left)
+    ordered = sorted(frags, key=lambda f: (f["y_mid"], f["x0"]))
+    row_groups: list[list[dict[str, Any]]] = []
+    row_ymids: list[float] = []
+    row_sizes: list[float] = []
+    for f in ordered:
+        if row_groups:
+            tol = max(3.5, 0.42 * max(f["size"], row_sizes[-1]))
+            if abs(f["y_mid"] - row_ymids[-1]) <= tol:
+                row_groups[-1].append(f)
+                n_grp = len(row_groups[-1])
+                row_ymids[-1] = ((row_ymids[-1] * (n_grp - 1)) + f["y_mid"]) / float(n_grp)
+                row_sizes[-1] = max(row_sizes[-1], f["size"])
+                continue
+        row_groups.append([f])
+        row_ymids.append(f["y_mid"])
+        row_sizes.append(f["size"])
+
+    rows: list[dict[str, Any]] = []
+    for grp in row_groups:
+        grp.sort(key=lambda f: f["x0"])
+        parts: list[str] = [grp[0]["text"]]
+        for prev_f, cur_f in zip(grp, grp[1:]):
+            gap = cur_f["x0"] - prev_f["x1"]
+            parts.append("   " if gap >= 18.0 else " ")
+            parts.append(cur_f["text"])
+        row_text = "".join(parts).strip()
+        y0_norm = min(f["y0"] for f in grp) / page_h
+        y1_norm = max(f["y1"] for f in grp) / page_h
+        max_sz = max(f["max_size"] for f in grp)
+        has_dots = bool(_TOC_DOTTED_RE.search(row_text))
+
+        trailing_page = ""
+        is_right_aligned_page = False
+        if len(grp) >= 2:
+            last_f = grp[-1]
+            prev_f = grp[-2]
+            last_txt = last_f["text"].strip()
+            gap_last = last_f["x0"] - prev_f["x1"]
+            head_txt = " ".join(f["text"] for f in grp[:-1]).strip()
+            rel_x0 = (last_f["x0"] - col_left) / col_w
+            if (
+                len(head_txt) >= 2
+                and _TOC_PAGE_TOKEN_RE.match(last_txt)
+                and (gap_last >= 14.0 or rel_x0 >= 0.65 or has_dots)
+            ):
+                trailing_page = last_txt
+                is_right_aligned_page = True
+
+        if not trailing_page:
+            m = _TOC_LINE_TRAILING_PAGE_RE.match(row_text)
+            if m:
+                head_s = m.group("head").strip()
+                pg_s = m.group("page").strip()
+                if has_dots or (not _WEAK_TOC_HEAD_END_RE.search(head_s)):
+                    trailing_page = pg_s
+                    if has_dots or "   " in row_text:
+                        is_right_aligned_page = True
+
+        rows.append(
+            {
+                "text": row_text,
+                "y0_norm": y0_norm,
+                "y1_norm": y1_norm,
+                "max_size": max_sz,
+                "trailing_page": trailing_page,
+                "is_right_aligned_page": is_right_aligned_page,
+                "has_dots": has_dots,
+            }
+        )
+    return rows
+
+
+def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
+    """Reconstruct visual horizontal rows by y-coordinate (handles 1-column AND 2-column printed TOC layouts)."""
+    rect = page.rect
+    page_h = max(1.0, float(rect.height))
+    page_w = max(1.0, float(rect.width))
+    raw = page.get_text("dict")
+    frags: list[dict[str, Any]] = []
+    for block in raw.get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            spans = line.get("spans", [])
+            if not spans:
+                continue
+            pieces: list[str] = []
+            weighted_size = 0.0
+            max_size = 0.0
+            char_count = 0
+            for sp in spans:
+                t = sp.get("text", "")
+                if not t:
+                    continue
+                pieces.append(t)
+                stripped = t.strip()
+                if stripped:
+                    sz = float(sp.get("size", 0.0) or 0.0)
+                    max_size = max(max_size, sz)
+                    weighted_size += sz * len(stripped)
+                    char_count += len(stripped)
+            text = _clean_bookmark_title("".join(pieces))
+            if not text or char_count == 0:
+                continue
+            bbox = line.get("bbox", (0.0, 0.0, 0.0, 0.0))
+            x0, y0, x1, y1 = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+            frags.append(
+                {
+                    "text": text,
+                    "x0": x0,
+                    "y0": y0,
+                    "x1": x1,
+                    "y1": y1,
+                    "y_mid": 0.5 * (y0 + y1),
+                    "size": weighted_size / float(char_count),
+                    "max_size": max_size,
+                }
+            )
+
+    if not frags:
+        return []
+
+    # Check strictly for a 2-column TOC page (both left half and right half carry independent trailing-page rows
+    # separated by a clean vertical gutter near the horizontal middle, with minimal cross-gutter fragments).
+    header_frags = [f for f in frags if (f["y0"] / page_h) < 0.08]
+    footer_frags = [f for f in frags if (f["y1"] / page_h) > 0.93]
+    body_frags = [f for f in frags if 0.08 <= (f["y0"] / page_h) and (f["y1"] / page_h) <= 0.93]
+
+    if len(body_frags) >= 12:
+        best_split: tuple[int, float, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None = None
+        for frac in (0.46, 0.48, 0.50, 0.52, 0.54):
+            sx = page_w * frac
+            left_f = [f for f in body_frags if f["x1"] <= sx + 4.0]
+            right_f = [f for f in body_frags if f["x0"] >= sx - 4.0]
+            span_f = [f for f in body_frags if f["x0"] < sx - 4.0 and f["x1"] > sx + 4.0]
+            if len(left_f) < 6 or len(right_f) < 6:
+                continue
+            # Allow spanning top heading (e.g. "Table of Contents") plus at most 8% noise
+            non_head_span = [f for f in span_f if (f["y0"] / page_h) > 0.18]
+            if len(non_head_span) > max(2, int(len(body_frags) * 0.08)):
+                continue
+            left_rows = _group_frags_into_visual_rows(left_f, page_h=page_h, col_left=0.0, col_right=sx)
+            right_rows = _group_frags_into_visual_rows(right_f, page_h=page_h, col_left=sx, col_right=page_w)
+            l_toc = sum(1 for r in left_rows if r["trailing_page"])
+            r_toc = sum(1 for r in right_rows if r["trailing_page"])
+            if l_toc >= 4 and r_toc >= 4:
+                score_2col = l_toc + r_toc - len(non_head_span) * 3
+                if best_split is None or score_2col > best_split[0]:
+                    best_split = (score_2col, sx, left_rows, right_rows, span_f)
+
+        if best_split is not None:
+            _, _, left_rows, right_rows, span_f = best_split
+            top_span = [f for f in span_f if (f["y0"] / page_h) <= 0.18]
+            other_span = [f for f in span_f if (f["y0"] / page_h) > 0.18]
+            out_rows: list[dict[str, Any]] = []
+            if header_frags or top_span:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(header_frags + top_span, page_h=page_h, col_left=0.0, col_right=page_w)
+                )
+            out_rows.extend(left_rows)
+            out_rows.extend(right_rows)
+            if other_span:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(other_span, page_h=page_h, col_left=0.0, col_right=page_w)
+                )
+            if footer_frags:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(footer_frags, page_h=page_h, col_left=0.0, col_right=page_w)
+                )
+            return out_rows
+
+    return _group_frags_into_visual_rows(frags, page_h=page_h, col_left=0.0, col_right=page_w)
+
+
+def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
+    """Score how strongly a PDF page looks like a printed Table of Contents using visual horizontal rows."""
+    rows = _extract_visual_rows(page)
+    if not rows:
+        return 0.0, 0, False, []
+
+    top_rows = [r for r in rows[:6] if r["y0_norm"] <= 0.28]
+    has_heading = any(
+        _TOC_HEADING_RE.search(r["text"]) and not _NON_TOC_LIST_RE.search(r["text"])
+        for r in top_rows
+    )
+
+    # Penalize List of Figures / Tables ONLY when it is the page heading (top 2 rows, no trailing page,
+    # and no Contents heading above it) — never penalize a Contents entry pointing to "List of figures ... xi".
+    is_non_toc_list = False
+    if not has_heading:
+        top2 = [r for r in rows[:2] if r["y0_norm"] <= 0.22]
+        for r in top2:
+            if _NON_TOC_LIST_RE.search(r["text"]) and not r["trailing_page"]:
+                is_non_toc_list = True
+                break
+
+    right_toc_lines = 0
+    weak_toc_lines = 0
+    dotted_lines = 0
+    trailing_ints: list[int] = []
+    long_prose_lines = 0
+
+    for r in rows:
+        pg_str = r["trailing_page"]
+        if pg_str:
+            if r["is_right_aligned_page"]:
+                right_toc_lines += 1
+            else:
+                weak_toc_lines += 1
+            if r["has_dots"]:
+                dotted_lines += 1
+            if pg_str.isdigit():
+                trailing_ints.append(int(pg_str))
+        elif len(r["text"]) >= 75 and not r["text"].endswith((".", ":")):
+            long_prose_lines += 1
+
+    toc_lines = right_toc_lines + weak_toc_lines
+    inc_pairs = sum(1 for a, b in zip(trailing_ints, trailing_ints[1:]) if 0 <= b - a <= 250)
+    score = 0.0
+    if has_heading:
+        score += 6.0
+    score += min(right_toc_lines, 25) * 0.95
+    score += min(weak_toc_lines, 25) * 0.45
+    score += min(dotted_lines, 15) * 0.5
+    if len(trailing_ints) >= 3:
+        inc_ratio = inc_pairs / float(len(trailing_ints) - 1)
+        if inc_ratio >= 0.55:
+            score += 4.5
+        elif len(trailing_ints) >= 5 and inc_ratio < 0.35:
+            score -= 4.0
+    if is_non_toc_list:
+        score -= 10.0
+    if long_prose_lines >= 6 and right_toc_lines < 3:
+        score -= 6.0
+    return score, toc_lines, has_heading, trailing_ints
+
+
+def _score_toc_page(text: str) -> tuple[float, int, bool]:
+    """Score plain text for how strongly it looks like a printed Table of Contents."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return 0.0, 0, False
+
+    has_heading = any(
+        _TOC_HEADING_RE.search(ln) and not _NON_TOC_LIST_RE.search(ln)
+        for ln in lines[:6]
+    )
+    is_non_toc_list = False
+    if not has_heading:
+        for ln in lines[:2]:
+            if _NON_TOC_LIST_RE.search(ln) and not _TOC_LINE_TRAILING_PAGE_RE.match(ln):
+                is_non_toc_list = True
+                break
+
+    toc_lines = 0
+    dotted_lines = 0
+    trailing_ints: list[int] = []
+    long_prose_lines = 0
+
+    for ln in lines:
+        m = _TOC_LINE_TRAILING_PAGE_RE.match(ln)
+        if m:
+            head_s = m.group("head").strip()
+            has_dots = bool(_TOC_DOTTED_RE.search(ln))
+            if has_dots or (not _WEAK_TOC_HEAD_END_RE.search(head_s)):
+                toc_lines += 1
+                if has_dots:
+                    dotted_lines += 1
+                pg_str = m.group("page")
+                if pg_str.isdigit():
+                    trailing_ints.append(int(pg_str))
+        elif len(ln) >= 75 and not ln.endswith((".", ":")):
+            long_prose_lines += 1
+
+    inc_pairs = sum(1 for i in range(len(trailing_ints) - 1) if 0 <= trailing_ints[i + 1] - trailing_ints[i] <= 250)
+    score = 0.0
+    if has_heading:
+        score += 6.0
+    score += min(toc_lines, 25) * 0.7
+    score += min(dotted_lines, 15) * 0.5
+    if len(trailing_ints) >= 3 and inc_pairs >= len(trailing_ints) // 2:
+        score += 4.0
+    if is_non_toc_list:
+        score -= 8.0
+    if long_prose_lines >= 8 and toc_lines < 4:
+        score -= 5.0
+    return score, toc_lines, has_heading
+
+
+def _detect_printed_toc_pages(doc: Any) -> list[int]:
+    """Scan up to TOC_SCAN_WINDOW front pages and return 1-based page numbers of the printed TOC."""
+    limit = min(len(doc), TOC_SCAN_WINDOW)
+    scores: list[tuple[int, float, int, bool, list[int]]] = []
+    for idx in range(limit):
+        sc, n_lines, has_head, t_ints = _score_toc_page_visual(doc[idx])
+        scores.append((idx + 1, sc, n_lines, has_head, t_ints))
+
+    # Find best contiguous run starting at a high-confidence TOC page (preferring heading match)
+    strong = [s for s in scores if s[1] >= 5.5 or (s[3] and s[2] >= 2)]
+    if not strong:
+        return []
+
+    best_run: list[int] = []
+    best_total_score = -1.0
+    by_page = {s[0]: s for s in scores}
+
+    # Build contiguous runs allowing 1 blank/low bridge page between TOC pages
+    visited: set[int] = set()
+    for p, sc, n_lines, has_head, p_ints in strong:
+        if p in visited:
+            continue
+        run = [p]
+        run_score = sc + (4.0 if has_head else 0.0)
+        last_max_int = max(p_ints) if p_ints else None
+        cur = p + 1
+        gaps = 0
+        while cur <= limit and len(run) < MAX_TOC_PAGES_OUT:
+            _, c_sc, c_lines, c_head, c_ints = by_page[cur]
+            # Stop if we hit List of Figures / List of Tables
+            if c_sc < 0:
+                break
+            continues_nums = bool(
+                last_max_int is not None
+                and c_ints
+                and (last_max_int - 2) <= c_ints[0] <= (last_max_int + 250)
+                and c_sc >= 1.8
+            )
+            if c_sc >= 3.5 or (c_lines >= 4 and c_sc >= 2.5) or continues_nums:
+                if gaps == 1:
+                    run.append(cur - 1)
+                    gaps = 0
+                run.append(cur)
+                run_score += c_sc
+                if c_ints:
+                    last_max_int = max(c_ints)
+            elif gaps == 0 and cur + 1 <= limit and by_page[cur + 1][1] >= 4.0:
+                gaps = 1
+            else:
+                break
+            cur += 1
+        visited.update(run)
+        if run_score > best_total_score:
+            best_total_score = run_score
+            best_run = run
+
+    return best_run[:MAX_TOC_PAGES_OUT]
+
+
+def _extract_bounded_pages_text(
+    doc: Any,
+    pages_1based: list[int],
+    *,
+    max_pages: int = MAX_TOC_PAGES_OUT,
+    max_bytes: int = MAX_TOC_BYTES_OUT,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Extract visually row-aligned page text bounded by both page count and UTF-8 byte budget."""
+    out: list[dict[str, Any]] = []
+    total_bytes = 0
+    truncated = False
+    for p in pages_1based[:max_pages]:
+        if p < 1 or p > len(doc):
+            continue
+        rows = _extract_visual_rows(doc[p - 1])
+        if rows:
+            # Collapse long dotted leaders ("......." / ". . . .") to save ~40-50% TOC tokens cleanly
+            text = "\n".join(_LONG_DOT_LEADER_RE.sub("   ", r["text"]).strip() for r in rows if r["text"])
+        else:
+            raw_txt = doc[p - 1].get_text("text") or ""
+            cleaned_lines = [_LONG_DOT_LEADER_RE.sub("   ", _clean_bookmark_title(ln)).strip() for ln in raw_txt.splitlines()]
+            text = "\n".join(ln for ln in cleaned_lines if ln)
+        encoded = text.encode("utf-8")
+        if total_bytes + len(encoded) > max_bytes:
+            remain = max(0, max_bytes - total_bytes)
+            if remain >= 200:
+                text = encoded[:remain].decode("utf-8", errors="ignore").rstrip() + "\n... [truncated]"
+                out.append({"pdf_page": p, "text": text})
+            truncated = True
+            break
+        out.append({"pdf_page": p, "text": text})
+        total_bytes += len(encoded)
+    if len(pages_1based) > max_pages:
+        truncated = True
+    return out, truncated

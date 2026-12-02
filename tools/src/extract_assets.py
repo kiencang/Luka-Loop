@@ -22,7 +22,7 @@ Dispatches all portable operations across dedicated modules:
       `pdf_export.py` (headless Edge/Chrome), `output_paths.py` (output naming & post-output cleanup)
   - `transcript.py`: Latest PDF attachment lookup in transcript.jsonl (Antigravity)
   - `manifest.py`: Compacted manifest stdout output (stdlib only, no project imports)
-  - `book_splitter.py`: Smart standard-PDF book splitter (`inspect-book`, `resolve-split`, `split-book`)
+  - `book_splitter/`: Smart standard-PDF book splitter package (`inspect-book`, `resolve-split`, `split-book`)
   - `path_guards.py`: Path safety, UNC/reparse-point guards, and safe cleanup
 
 Build target:
