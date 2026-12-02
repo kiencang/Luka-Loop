@@ -8,14 +8,19 @@ from typing import Any
 
 from . import constants
 from .constants import (
+    _BACK_MATTER_ABOUT_AUTHOR_RE,
     _BACK_MATTER_INDEX_SUFFIX_RE,
+    _BACK_MATTER_LIST_RE,
     _BACK_MATTER_RE,
     _BODY_START_STOP_RE,
+    _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
+    _LETTERED_APPENDIX_RE,
     _PART_LABEL_RE,
     _STOPWORDS,
     DEFAULT_MAX_CHAPTER_PAGES,
+    DEFAULT_MIN_CHAPTER_PAGES,
     _clean_bookmark_title,
     _normalize_text,
     _parse_bare_roman_part,
@@ -105,9 +110,14 @@ def _find_best_subsplit_page(
     if max_allowed is not None:
         hi = min(hi, max_allowed)
 
-    # Priority 1: Level-2 subsection boundary inside `[lo, hi]`, strongly preferring subsections
+    # Priority 1a: Level-2 subsection boundary inside `[lo, hi]`, strongly preferring subsections
     # that open cleanly near the top of their page (`y <= 0.18..0.30`) over mid/bottom-page starts.
-    valid_subs = [s for s in subsections if lo <= int(s["pdf_page"]) <= hi]
+    # Priority 1b: Level-3 subsection fallback ONLY when no Level-2 boundary falls in `[lo, hi]`
+    # (avoids arbitrary mid-code/mid-paragraph cuts in long chapters with coarse L2 sections).
+    valid_l2 = [s for s in subsections if int(s.get("sub_depth", 1)) == 1 and lo <= int(s["pdf_page"]) <= hi]
+    valid_subs = valid_l2 or [
+        s for s in subsections if int(s.get("sub_depth", 1)) >= 2 and lo <= int(s["pdf_page"]) <= hi
+    ]
     if valid_subs:
         def _sub_cost(sub: dict[str, Any]) -> tuple[float, int]:
             sp = int(sub["pdf_page"])
@@ -126,16 +136,34 @@ def _find_best_subsplit_page(
             return (0.60 * dist_norm + y_pen, abs(sp - target_p))
 
         chosen = min(valid_subs, key=_sub_cost)
-        return int(chosen["pdf_page"]), "subsection", str(chosen.get("title", ""))
+        basis = "subsection" if valid_l2 else "subsection_l3"
+        return int(chosen["pdf_page"]), basis, str(chosen.get("title", ""))
 
-    # Priority 2: Prominent heading near top of page (from extracted page features)
+    # Priority 2: Prominent textual heading near top of page (from extracted page features).
+    # Rejects math/diagram arrow fragments (e.g. "-----→H --→0") and trailing "Exercises"/"Problems" headers.
     if features is not None:
+        def _is_valid_subsplit_heading(text: str) -> bool:
+            t = str(text or "").strip()
+            if not t or _CHAPTER_END_SECTION_RE.match(t):
+                return False
+            non_ws = [c for c in t if not c.isspace()]
+            if not non_ws:
+                return False
+            alnum_ratio = sum(1 for c in non_ws if c.isalnum()) / float(len(non_ws))
+            if alnum_ratio < 0.55:
+                return False
+            return bool(re.search(r"[A-Za-zÀ-Ỹ]{3,}", t))
+
         best_p: int | None = None
         best_score = -1.0
         best_title = ""
         for p in range(lo, hi + 1):
             feat = features[p - 1]
-            top_h = [h for h in feat["headings"] if h["y0"] <= 0.30 and h["size"] >= body_size * 1.18]
+            top_h = [
+                h
+                for h in feat["headings"]
+                if h["y0"] <= 0.30 and h["size"] >= body_size * 1.18 and _is_valid_subsplit_heading(h["text"])
+            ]
             if not top_h:
                 continue
             max_sz = max(h["size"] for h in top_h)
@@ -240,12 +268,143 @@ def _is_part_entry(entry: dict[str, Any]) -> bool:
     return bool(_PART_LABEL_RE.match(title))
 
 
+_CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
+
+
+def _merge_tiny_parts(
+    parts: list[dict[str, Any]],
+    total_pages: int,
+    *,
+    min_chapter_pages: int = DEFAULT_MIN_CHAPTER_PAGES,
+    max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
+) -> list[dict[str, Any]]:
+    """Merge parts shorter than `min_chapter_pages` into adjacent same-role neighbors.
+
+    Safeguards:
+    - Never runs on short booklets (`total_pages < MIN_PAGES_FOR_TINY_MERGE`).
+    - Never merges across `front_matter` / `chapter` / `back_matter` boundaries (preserves separate front & back).
+    - Prefers merging backward into the previous same-role part; if first in its role (or backward would exceed
+      `max_chapter_pages`), merges forward into the next same-role part.
+    - Never exceeds `max_chapter_pages` (`100` by default).
+    - Re-numbers sequential `01_`, `02_`, ... prefixes cleanly after merging.
+    """
+    if (
+        min_chapter_pages <= 1
+        or total_pages < constants.MIN_PAGES_FOR_TINY_MERGE
+        or len(parts) <= 2
+    ):
+        return [{k: v for k, v in p.items() if not k.startswith("_")} for p in parts]
+
+    work: list[dict[str, Any]] = []
+    for p in parts:
+        item = dict(p)
+        item["_host_title"] = str(item.get("title") or "")
+        item["_host_pages"] = int(item.get("pages") or 0)
+        item["_all_titles"] = [str(item.get("title") or "")]
+        work.append(item)
+
+    def _combine(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
+        # Dominant contributor (more pages; tie breaks toward left) keeps filename slug, group id, and primary title
+        host = left if int(left["_host_pages"]) >= int(right["_host_pages"]) else right
+        out = dict(host)
+        out["start_page"] = int(left["start_page"])
+        out["end_page"] = int(right["end_page"])
+        out["pages"] = out["end_page"] - out["start_page"] + 1
+        out["auto_subdivided"] = bool(left.get("auto_subdivided") or right.get("auto_subdivided"))
+        out["_absorbed_part_divider"] = bool(left.get("_absorbed_part_divider"))
+        out["_host_title"] = host["_host_title"]
+        out["_host_pages"] = host["_host_pages"]
+        out["_all_titles"] = list(left["_all_titles"]) + list(right["_all_titles"])
+        c_l = left.get("confidence")
+        c_r = right.get("confidence")
+        if c_l is not None and c_r is not None:
+            out["confidence"] = c_l if _CONFIDENCE_RANK.get(c_l, 2) <= _CONFIDENCE_RANK.get(c_r, 2) else c_r
+        elif c_l is not None or c_r is not None:
+            out["confidence"] = c_l or c_r
+        return out
+
+    def _fits(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        if a.get("role") != b.get("role"):
+            return False
+        if max_chapter_pages > 0 and (int(a["pages"]) + int(b["pages"])) > max_chapter_pages:
+            return False
+        return True
+
+    changed = True
+    while changed:
+        changed = False
+        for i, cur in enumerate(work):
+            if cur.get("role") == "front_matter":
+                continue
+            if int(cur["pages"]) >= min_chapter_pages:
+                continue
+            # A tiny opener that absorbed a Part divider (e.g. "Part 2: Protocols" + 1p intro) must merge
+            # FORWARD into the next chapter of the same Part, never backward into the previous Part.
+            can_prev = (not cur.get("_absorbed_part_divider")) and i > 0 and _fits(work[i - 1], cur)
+            can_next = (i + 1) < len(work) and _fits(cur, work[i + 1])
+            if can_prev:
+                work[i - 1] = _combine(work[i - 1], cur)
+                work.pop(i)
+                changed = True
+                break
+            if can_next:
+                work[i] = _combine(cur, work[i + 1])
+                work.pop(i + 1)
+                changed = True
+                break
+
+    # Re-number sequential prefixes cleanly across non-front-matter parts while preserving subsplit group letters
+    group_order: list[int] = []
+    group_counts: dict[int, int] = {}
+    for item in work:
+        if item.get("role") == "front_matter":
+            continue
+        gid = int(item.get("_group_id", -1))
+        if gid not in group_counts:
+            group_order.append(gid)
+            group_counts[gid] = 0
+        group_counts[gid] += 1
+
+    group_to_num = {gid: idx + 1 for idx, gid in enumerate(group_order)}
+    num_width = max(2, len(str(len(group_order)))) if group_order else 2
+    group_seen: dict[int, int] = {}
+
+    finalized: list[dict[str, Any]] = []
+    for item in work:
+        clean = {k: v for k, v in item.items() if not k.startswith("_")}
+        if clean.get("role") != "front_matter":
+            host_t = str(item["_host_title"])
+            others = [t for t in item["_all_titles"] if t and t != host_t]
+            if others:
+                clean["merged_titles"] = others
+                joined = ", ".join(others)
+                cand_t = f"{host_t} (+ {joined})"
+                if len(cand_t) <= 95:
+                    clean["title"] = cand_t
+                else:
+                    noun = "section" if len(others) == 1 else "sections"
+                    clean["title"] = f"{host_t} (+ {len(others)} {noun})"
+            gid = int(item.get("_group_id", -1))
+            base_num = str(group_to_num.get(gid, 1)).zfill(num_width)
+            if group_counts.get(gid, 1) > 1:
+                sub_i = group_seen.get(gid, 0)
+                group_seen[gid] = sub_i + 1
+                letter = chr(ord("a") + sub_i) if sub_i < 26 else f"p{sub_i + 1}"
+                prefix = f"{base_num}{letter}"
+            else:
+                prefix = base_num
+            clean["name"] = f"{prefix}_{_slugify_segment(host_t)}"
+        finalized.append(clean)
+    return finalized
+
+
 def _build_split_plan(
     total_pages: int,
     primary_chapters: list[dict[str, Any]],
     all_subsections: list[dict[str, Any]],
     *,
     max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
+    min_chapter_pages: int = DEFAULT_MIN_CHAPTER_PAGES,
     features: list[dict[str, Any]] | None = None,
     body_size: float = 10.0,
     page_label_hints: dict[str, Any] | None = None,
@@ -357,6 +516,36 @@ def _build_split_plan(
             }
         )
 
+    # Identify trailing lettered appendices (e.g. GNU Texinfo / LaTeX `\appendix`: `A Title`, `B Title`, ...)
+    # strictly AFTER >=2 numbered chapters in the back half of the book (never triggers on "A Brief History...").
+    numbered_idxs: list[int] = []
+    for i_ch, ch_item in enumerate(body_entries):
+        ct_raw = _clean_bookmark_title(ch_item.get("title") or ch_item.get("label") or "")
+        if re.match(r"^(?:(?:chapter|ch\.|chương|chuong)\s+)?\d+(?:[.:]|\s+)\S", ct_raw, re.IGNORECASE):
+            numbered_idxs.append(i_ch)
+    lettered_appendix_idxs: set[int] = set()
+    if len(numbered_idxs) >= 2:
+        last_num_idx = numbered_idxs[-1]
+        seq_run: list[int] = []
+        expected_ord = ord("A")
+        for i_ch in range(last_num_idx + 1, len(body_entries)):
+            ch_item = body_entries[i_ch]
+            if int(ch_item["pdf_page"]) < int(total_pages * 0.50):
+                continue
+            ct_raw = _clean_bookmark_title(ch_item.get("title") or ch_item.get("label") or "")
+            m_let = _LETTERED_APPENDIX_RE.match(ct_raw)
+            if m_let and ord(m_let.group(1)) == expected_ord:
+                seq_run.append(i_ch)
+                expected_ord += 1
+            elif seq_run:
+                break
+        if len(seq_run) >= 2:
+            lettered_appendix_idxs.update(seq_run)
+        elif len(seq_run) == 1:
+            ct_one = _clean_bookmark_title(body_entries[seq_run[0]].get("title") or "")
+            if re.match(r"^A[.:]\s+\S", ct_one):
+                lettered_appendix_idxs.add(seq_run[0])
+
     num_width = max(2, len(str(len(body_entries))))
     for idx, ch in enumerate(body_entries):
         s_p = int(ch["pdf_page"])
@@ -369,6 +558,7 @@ def _build_split_plan(
         ) or f"Chapter {idx + 1}"
         label = _clean_bookmark_title(ch.get("label") or "", max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
         display_title = f"{label}: {title}" if (label and label.lower() not in title.lower()) else title
+        explicit_back = str(ch.get("role") or "").strip().lower() == "back_matter"
         is_unnumbered_back_index = bool(
             s_p >= int(total_pages * 0.65)
             and len(title.split()) <= 6
@@ -376,7 +566,21 @@ def _build_split_plan(
             and not re.match(r"^\d", title)
             and _BACK_MATTER_INDEX_SUFFIX_RE.match(title)
         )
-        is_back = bool(_BACK_MATTER_RE.match(title)) or bool(_BACK_MATTER_RE.match(label)) or is_unnumbered_back_index
+        is_trailing_back_list = bool(
+            s_p >= int(total_pages * 0.65) and _BACK_MATTER_LIST_RE.match(title)
+        )
+        is_trailing_about_author = bool(
+            s_p >= int(total_pages * 0.85) and _BACK_MATTER_ABOUT_AUTHOR_RE.match(title)
+        )
+        is_back = (
+            explicit_back
+            or (idx in lettered_appendix_idxs)
+            or bool(_BACK_MATTER_RE.match(title))
+            or bool(_BACK_MATTER_RE.match(label))
+            or is_unnumbered_back_index
+            or is_trailing_back_list
+            or is_trailing_about_author
+        )
         role = "back_matter" if is_back else "chapter"
 
         chapter_subs = [s for s in all_subsections if s_p < int(s["pdf_page"]) <= e_p]
@@ -402,6 +606,8 @@ def _build_split_plan(
                 "end_page": sp["end_page"],
                 "pages": sp["pages"],
                 "auto_subdivided": sp["auto_subdivided"],
+                "_group_id": idx,
+                "_absorbed_part_divider": bool(ch.get("absorbed_part_divider") and sp["start_page"] == s_p),
             }
             if "split_basis" in sp:
                 item["split_basis"] = sp["split_basis"]
@@ -409,7 +615,12 @@ def _build_split_plan(
                 item["confidence"] = ch["confidence"]
             parts.append(item)
 
-    return parts
+    return _merge_tiny_parts(
+        parts,
+        total_pages,
+        min_chapter_pages=min_chapter_pages,
+        max_chapter_pages=max_chapter_pages,
+    )
 
 
 def _validate_and_normalize_parts(

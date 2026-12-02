@@ -703,9 +703,12 @@ class TestBookSplitter(unittest.TestCase):
         pdf = self.root / "input" / "anthology.pdf"
         doc = pymupdf.open()
         toc = []
-        for p in range(1, 141):
-            _add_text_page(doc, heading=f"Entry {p}", footer=str(p))
-            toc.append([1, f"Entry {p}", p])
+        for idx_e in range(1, 131):
+            start_p = (idx_e - 1) * 3 + 1
+            toc.append([1, f"Entry {idx_e}", start_p])
+            for off in range(3):
+                p_num = start_p + off
+                _add_text_page(doc, heading=f"Entry {idx_e}" if off == 0 else "", footer=str(p_num))
         doc.set_toc(toc)
         doc.save(str(pdf))
         doc.close()
@@ -715,15 +718,15 @@ class TestBookSplitter(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             info = bs.inspect_book(pdf, plan_out=plan_file, repo_root=self.root)
         self.assertTrue(info["suggested_plan_truncated"])
-        self.assertEqual(info["suggested_plan_total_count"], 140)
+        self.assertEqual(info["suggested_plan_total_count"], 130)
         disk_parts = json.loads(plan_file.read_text(encoding="utf-8"))["parts"]
-        self.assertEqual(len(disk_parts), 140)
+        self.assertEqual(len(disk_parts), 130)
         raw_out = buf.getvalue()
         s_idx = raw_out.index("=== BOOK INSPECT JSON START ===") + len("=== BOOK INSPECT JSON START ===")
         e_idx = raw_out.index("=== BOOK INSPECT JSON END ===")
         stdout_json = json.loads(raw_out[s_idx:e_idx])
         self.assertTrue(stdout_json["suggested_plan_truncated"])
-        self.assertLess(len(stdout_json["suggested_plan"]), 140)
+        self.assertLess(len(stdout_json["suggested_plan"]), 130)
 
         # 4. Subdir collision ceiling rejects > MAX_SUBDIR_COLLISIONS cleanly
         out_root = self.root / "book-split"
@@ -879,13 +882,13 @@ class TestBookSplitter(unittest.TestCase):
         # Negative guard 1: NEVER swallow Chapter 1 even if a front-matter-like title appears after it
         ch1_first = [
             {"title": "My Book Title", "pdf_page": 1},
-            {"title": "Chapter 1: Core Theory", "pdf_page": 3},
-            {"title": "About the Author", "pdf_page": 18},
-            {"title": "Chapter 2: Practice", "pdf_page": 20},
+            {"title": "Chapter 1: Core Theory", "pdf_page": 4},
+            {"title": "About the Author", "pdf_page": 20},
+            {"title": "Chapter 2: Practice", "pdf_page": 24},
         ]
         plan_neg1 = bs._build_split_plan(150, ch1_first, [])
-        self.assertEqual((plan_neg1[0]["start_page"], plan_neg1[0]["end_page"]), (1, 2))
-        self.assertEqual(plan_neg1[1]["start_page"], 3)
+        self.assertEqual((plan_neg1[0]["start_page"], plan_neg1[0]["end_page"]), (1, 3))
+        self.assertEqual(plan_neg1[1]["start_page"], 4)
         self.assertIn("chapter_1", plan_neg1[1]["name"])
 
         # Negative guard 2: NEVER swallow a chapter-sized (>=12p) Prologue sitting before a later Preface
@@ -1361,6 +1364,322 @@ class TestBookSplitter(unittest.TestCase):
         self.assertEqual(by_t["Chapter 6 Publishing"], (10, 18))
         self.assertEqual(by_t["Software Tools"], (19, 21))
         self.assertEqual(by_t["Appendix B Reference"], (22, 25))
+
+    def test_real_pretext_appendices_wrapper_preserved_and_back_matter_role(self) -> None:
+        pdf = self.root / "input" / "pretext_real_appendices.pdf"
+        doc = pymupdf.open()
+        for p in range(1, 51):
+            pg = doc.new_page(width=595, height=842)
+            if p == 25:
+                pg.insert_text((50, 90), "Appendix A", fontsize=15.0, fontname="hebo")
+                pg.insert_text((50, 115), "Selected Hints", fontsize=13.0, fontname="hebo")
+                pg.insert_text(
+                    (50, 145),
+                    "Solutions and hints for exercises in the preceding chapters of this textbook.",
+                    fontsize=10.5,
+                    fontname="helv",
+                )
+            elif p == 45:
+                pg.insert_text((50, 90), "Index", fontsize=15.0, fontname="hebo")
+                pg.insert_text(
+                    (50, 120),
+                    "additive principle, 12; graph theory, 18; recurrence relations, 22.",
+                    fontsize=10.5,
+                    fontname="helv",
+                )
+            else:
+                pg.insert_text(
+                    (50, 100),
+                    f"Body page {p} narrative paragraph content for PreTeXt book splitting verification.",
+                    fontsize=10.5,
+                    fontname="helv",
+                )
+        # PreTeXt pattern: L1 "Appendices" at p.25 owns its own L2 "Selected Hints" at p.25 (20p span)
+        # followed by L1 "Back Matter" at p.45 wrapping L2 "Index".
+        doc.set_toc(
+            [
+                [1, "Chapter 1 Logic", 1],
+                [1, "Chapter 2 Additional Topics", 15],
+                [2, "2.1 Generating Functions", 15],
+                [1, "Appendices", 25],
+                [2, "Selected Hints", 25],
+                [2, "Selected Solutions", 35],
+                [1, "Back Matter", 45],
+                [2, "Index", 45],
+            ]
+        )
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        by_t = {p["title"]: (p["start_page"], p["end_page"], p["role"]) for p in info["suggested_plan"]}
+        self.assertEqual(by_t["Chapter 2 Additional Topics"], (15, 24, "chapter"))
+        self.assertEqual(by_t["Appendices"], (25, 44, "back_matter"))
+        self.assertEqual(by_t["Back Matter"], (45, 50, "back_matter"))
+
+    def test_subsplit_uses_l3_fallback_only_when_no_l2_in_window(self) -> None:
+        # Case 1: Both L2 (p.62) and L3 (p.66 = exact target) in window -> L2 MUST win
+        p1, basis1, _ = bs.planner._find_best_subsplit_page(
+            1,
+            130,
+            66,
+            [
+                {"title": "2.2 Major Section", "pdf_page": 62, "sub_depth": 1},
+                {"title": "2.2.1 Minor Sub", "pdf_page": 66, "sub_depth": 2},
+            ],
+            None,
+            10.0,
+            min_allowed=31,
+            max_allowed=101,
+        )
+        self.assertEqual(p1, 62)
+        self.assertEqual(basis1, "subsection")
+
+        # Case 2: No L2 inside feasible [51, 101] (L2s at p.40 & p.115), L3 at p.74 -> L3 wins over midpoint
+        p2, basis2, _ = bs.planner._find_best_subsplit_page(
+            1,
+            150,
+            76,
+            [
+                {"title": "2.1 Early", "pdf_page": 40, "sub_depth": 1},
+                {"title": "2.1.3 Clean L3 Section", "pdf_page": 74, "sub_depth": 2},
+                {"title": "2.2 Late", "pdf_page": 115, "sub_depth": 1},
+            ],
+            None,
+            10.0,
+            min_allowed=51,
+            max_allowed=101,
+        )
+        self.assertEqual(p2, 74)
+        self.assertEqual(basis2, "subsection_l3")
+
+    def test_back_matter_honors_explicit_role_trailing_lists_and_lettered_appendices_without_fp(self) -> None:
+        # Positive: numbered chapters 1..3 followed by A/B/C lettered appendices + trailing List of Figures + explicit role
+        plan = bs._build_split_plan(
+            120,
+            [
+                {"title": "List of Figures", "pdf_page": 4},
+                {"title": "1 Introduction", "pdf_page": 10},
+                {"title": "2 Methods", "pdf_page": 40},
+                {"title": "3 Results", "pdf_page": 70},
+                {"title": "A Notation", "pdf_page": 90},
+                {"title": "B Proofs", "pdf_page": 98},
+                {"title": "List of Exercises", "pdf_page": 106},
+                {"title": "Custom Supplemental Notes", "pdf_page": 112, "role": "back_matter"},
+            ],
+            [],
+        )
+        by_t = {p["title"]: p["role"] for p in plan}
+        self.assertNotIn("List of Figures", by_t)  # Folded into 00_front_matter
+        self.assertEqual(by_t["Front Matter"], "front_matter")
+        self.assertEqual(by_t["1 Introduction"], "chapter")
+        self.assertEqual(by_t["3 Results"], "chapter")
+        self.assertEqual(by_t["A Notation"], "back_matter")
+        self.assertEqual(by_t["B Proofs"], "back_matter")
+        self.assertEqual(by_t["List of Exercises"], "back_matter")
+        self.assertEqual(by_t["Custom Supplemental Notes"], "back_matter")
+
+        # Negative guard: unnumbered book whose chapter starts with English article "A ..." must stay chapter
+        plan_unnum = bs._build_split_plan(
+            100,
+            [
+                {"title": "Introduction", "pdf_page": 5},
+                {"title": "Methods", "pdf_page": 35},
+                {"title": "A Brief History of Models", "pdf_page": 70},
+                {"title": "Beyond Classical Theory", "pdf_page": 85},
+            ],
+            [],
+        )
+        by_u = {p["title"]: p["role"] for p in plan_unnum}
+        self.assertEqual(by_u["A Brief History of Models"], "chapter")
+        self.assertEqual(by_u["Beyond Classical Theory"], "chapter")
+
+    def test_inline_tall_math_symbol_does_not_create_fake_large_heading(self) -> None:
+        doc = pymupdf.open()
+        for idx in range(1, 5):
+            pg = doc.new_page(width=595, height=842)
+            # Body lines (10pt) with one tall 18pt math arrow span on page 2
+            if idx == 2:
+                pg.insert_text((50, 95), "3.A Universal Coefficients", fontsize=15.0, fontname="hebo")
+                # Same visual line y=160: 10pt prose + single 18pt tall symbol + 10pt prose
+                pg.insert_text((50, 160), "Consider the exact sequence of groups A ", fontsize=10.0, fontname="helv")
+                pg.insert_text((240, 160), "->", fontsize=18.0, fontname="helv")
+                pg.insert_text((262, 160), " B with trivial boundary maps.", fontsize=10.0, fontname="helv")
+            for k in range(8):
+                pg.insert_text(
+                    (50, 220 + k * 22),
+                    f"Normal body text paragraph line {k} on page {idx} for font size baseline estimation.",
+                    fontsize=10.0,
+                    fontname="helv",
+                )
+        feats, body_sz = bs.features._extract_book_page_features(doc)
+        doc.close()
+        self.assertAlmostEqual(body_sz, 10.0, delta=0.5)
+        p2_heads = [h["text"] for h in feats[1]["headings"]]
+        self.assertTrue(any("3.A Universal Coefficients" in t for t in p2_heads))
+        self.assertFalse(any("exact sequence" in t for t in p2_heads))
+
+        # Priority-2 subsplit must reject math-diagram arrows ("-----→H --→0") and "Exercises",
+        # choosing a real textual heading instead.
+        syn_feats = [{"pdf_page": p, "headings": []} for p in range(1, 131)]
+        syn_feats[64]["headings"] = [{"text": "-----→H --→0", "size": 16.5, "y0": 0.16}]  # p.65
+        syn_feats[65]["headings"] = [{"text": "Exercises", "size": 15.0, "y0": 0.18}]  # p.66 (exact target)
+        syn_feats[69]["headings"] = [{"text": "3.A Universal Coefficients", "size": 14.0, "y0": 0.15}]  # p.70
+        chosen_p, basis, _ = bs.planner._find_best_subsplit_page(
+            1, 130, 66, [], syn_feats, 10.0, min_allowed=31, max_allowed=101
+        )
+        self.assertEqual(chosen_p, 70)
+        self.assertEqual(basis, "heading")
+
+    def test_case2_snap_preserves_multiline_and_top_margin_appendices_while_snapping_bare_wrapper(self) -> None:
+        pdf = self.root / "input" / "appendix_case2_guards.pdf"
+        doc = pymupdf.open()
+        for p in range(1, 41):
+            pg = doc.new_page(width=595, height=842)
+            if p == 18:
+                # OpenStax-style 2-line Appendix D right on p.18 with an L2 subsection on p.19
+                pg.insert_text((50, 75), "APPENDIX D", fontsize=15.0, fontname="hebo")
+                pg.insert_text((50, 100), "The Expenditure-Output Model", fontsize=13.0, fontname="hebo")
+                pg.insert_text((50, 135), "Appendix D introduction paragraph explaining Keynesian cross.", fontsize=10.5)
+            elif p == 24:
+                # AsciiDoc-style narrow top-margin heading at y0=0.043 (y=36pt on 842pt page) with L2 on p.26
+                pg.insert_text((50, 36), "Appendix C: Git Commands", fontsize=16.0, fontname="hebo")
+                pg.insert_text((50, 85), "Overview of Git commands organized by workflow topic.", fontsize=10.5)
+            elif p == 33:
+                # Bare "Appendices" wrapper sitting on last prose page of previous chapter before child "Index" on p.34
+                pg.insert_text(
+                    (50, 100),
+                    "Final concluding paragraph of the last chapter discussing monads and categories in detail.",
+                    fontsize=10.5,
+                )
+            elif p == 34:
+                pg.insert_text((50, 95), "Index", fontsize=15.0, fontname="hebo")
+                pg.insert_text((50, 130), "category, 12; functor, 18; monad, 25; natural transformation, 30.", fontsize=10.5)
+            else:
+                pg.insert_text(
+                    (50, 100),
+                    f"Body page {p} narrative text for multi-line appendix and wrapper snapping verification.",
+                    fontsize=10.5,
+                )
+        doc.set_toc(
+            [
+                [1, "Chapter 1 Intro", 1],
+                [1, "Appendix D The Expenditure-Output Model", 18],
+                [2, "Building the Schedule", 19],
+                [1, "Appendix C: Git Commands", 24],
+                [2, "Getting Projects", 26],
+                [1, "Appendices", 33],
+                [2, "Index", 34],
+            ]
+        )
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        by_t = {p["title"]: (p["start_page"], p["end_page"]) for p in info["suggested_plan"]}
+        # MUST NOT push Appendix D (p.18) or Appendix C (p.24) forward onto their L2 children!
+        self.assertEqual(by_t["Appendix D The Expenditure-Output Model"], (18, 23))
+        self.assertEqual(by_t["Appendix C: Git Commands"], (24, 33))
+        # Bare wrapper "Appendices" sitting on prose p.33 with first child on p.34 MUST still snap 33 -> 34!
+        self.assertEqual(by_t["Appendices"], (34, 40))
+
+    def test_running_header_edge_numbers_preserve_spaces_tabs_and_wide_margins(self) -> None:
+        doc = pymupdf.open()
+        for p in range(1, 31):
+            pg = doc.new_page(width=612, height=792)
+            # Test 3 distinct real-world header/footer patterns across pages:
+            # 1) OpenStax/Pressbooks multi-space same-line header (p.1-10)
+            # 2) NASA/InDesign right-indent control byte \x1f footer (p.11-20)
+            # 3) Wide-margin 6x9-on-Letter topmost header at y0=0.175 (p.21-30)
+            printed = p + 10
+            if p <= 10:
+                if p % 2 == 0:
+                    pg.insert_text((45, 32), f"{printed}     1 • American Government", fontsize=9.5)
+                else:
+                    pg.insert_text((260, 32), f"1.1 • What is Government?     {printed}", fontsize=9.5)
+                pg.insert_text((50, 220), f"Body prose line for page {p} standard margins.", fontsize=10.5)
+            elif p <= 20:
+                pg.insert_text((50, 120), f"Body prose line for page {p} NASA InDesign.", fontsize=10.5)
+                pg.insert_text((50, 725), f"NASA Systems Engineering Handbook   Rev 2\x1f{printed}", fontsize=9.0)
+            else:
+                # Topmost line at y=140/792 = 0.177 (outside rigid 0.14 band!)
+                pg.insert_text((100, 140), str(printed), fontsize=9.5)
+                pg.insert_text((150, 140), "Chapter 2. Wide Margin Preprint", fontsize=9.5)
+                pg.insert_text((100, 300), f"Body prose line for page {p} centered 6x9 preprint.", fontsize=10.5)
+        feats, _ = bs.features._extract_book_page_features(doc)
+        doc.close()
+        om = bs.alignment._build_offset_model(feats, set(), {})
+        self.assertEqual(om["global_offset"], -10)
+        self.assertGreaterEqual(len(om["anchors"]), 28)
+
+    def test_merge_tiny_parts_same_role_safeguards_and_about_author_back_matter(self) -> None:
+        # 1. Realistic 200p book testing:
+        #    - 00_front_matter (2p) kept separate (never merged into Ch.1!)
+        #    - Tiny first chapter (1p Intro) merges FORWARD into Ch.1 (never backward into Front Matter!)
+        #    - Tiny mid chapter (2p) merges BACKWARD into Ch.2
+        #    - Tiny chapter with absorbed_part_divider (1p Part II opener) merges FORWARD into Part II Ch.2!
+        #    - Tiny chapter after a 99p chapter cannot merge backward (99+2=101>100) -> merges FORWARD
+        #    - Tiny leading back_matter (1p Photo Credits) + 1p Symbol Index merge FORWARD into Index (5p),
+        #      then trailing 1p Colophon + 2p About the Authors merge BACKWARD into Index -> 10p!
+        entries = [
+            {"title": "Preface", "pdf_page": 1},
+            {"title": "Introduction", "pdf_page": 3},                                       # 1p -> forward into Ch.1
+            {"title": "Chapter 1 Basics", "pdf_page": 4},                                   # 15p -> p.3-18 (16p)
+            {"title": "Chapter 2 Methods", "pdf_page": 19},                                 # 20p
+            {"title": "Short Interlude", "pdf_page": 39},                                   # 2p -> backward into Ch.2 (22p)
+            {"title": "Part II Opener", "pdf_page": 41, "absorbed_part_divider": True},     # 1p -> FORWARD into Ch.3!
+            {"title": "Chapter 3 Models", "pdf_page": 42},                                  # 10p -> p.41-51 (11p)
+            {"title": "Chapter 4 Giant Near Limit", "pdf_page": 52},                        # 99p (p.52-150)
+            {"title": "Tiny After 99p", "pdf_page": 151},                                   # 2p -> cannot fit 99+2 -> FORWARD into Ch.5!
+            {"title": "Chapter 5 Wrap", "pdf_page": 153},                                   # 38p -> p.151-190 (40p)
+            {"title": "Photo Credits", "pdf_page": 191},                                    # 1p back -> forward into Index
+            {"title": "Symbol Index", "pdf_page": 192},                                     # 1p back -> forward into Index
+            {"title": "Index", "pdf_page": 193},                                            # 5p back (host!)
+            {"title": "Colophon", "pdf_page": 198},                                         # 1p back -> backward into Index
+            {"title": "About the Authors", "pdf_page": 199},                                # 2p back (#5a!) -> backward into Index
+        ]
+        plan = bs._build_split_plan(200, entries, [])
+        # Conservation & bounds
+        self.assertEqual(plan[0]["start_page"], 1)
+        self.assertEqual(plan[-1]["end_page"], 200)
+        for a, b in zip(plan, plan[1:]):
+            self.assertEqual(b["start_page"], a["end_page"] + 1)
+        self.assertTrue(all(p["pages"] <= 100 for p in plan))
+        # Front matter kept separate (p.1-2)
+        self.assertEqual((plan[0]["name"], plan[0]["start_page"], plan[0]["end_page"]), ("00_front_matter", 1, 2))
+        # Intro merged FORWARD into Ch.1 (p.3-18)
+        self.assertEqual((plan[1]["start_page"], plan[1]["end_page"], plan[1]["role"]), (3, 18, "chapter"))
+        self.assertIn("Introduction", plan[1]["merged_titles"])
+        # Part II Opener merged FORWARD into Ch.3 (p.41-51), NOT backward into Ch.2 (p.19-40)!
+        self.assertEqual((plan[2]["start_page"], plan[2]["end_page"]), (19, 40))
+        self.assertEqual((plan[3]["start_page"], plan[3]["end_page"]), (41, 51))
+        # 99p chapter stayed 99p (<=100); Tiny After 99p merged FORWARD into Ch.5 (p.151-190)
+        self.assertEqual((plan[4]["start_page"], plan[4]["end_page"], plan[4]["pages"]), (52, 150, 99))
+        self.assertEqual((plan[5]["start_page"], plan[5]["end_page"]), (151, 190))
+        # All 5 back_matter sections (incl. About the Authors!) consolidated cleanly under host "Index" (p.191-200)
+        self.assertEqual(len(plan), 7)
+        self.assertEqual((plan[6]["start_page"], plan[6]["end_page"], plan[6]["role"]), (191, 200, "back_matter"))
+        self.assertIn("index", plan[6]["name"])
+        self.assertIn("About the Authors", plan[6]["merged_titles"])
+
+        # 2. Negative guards:
+        #    (a) Lone 1p Index at end of book stays separate back_matter (never glued into last chapter!)
+        lone_back = bs._build_split_plan(
+            60,
+            [{"title": "Chapter 1", "pdf_page": 1}, {"title": "Chapter 2", "pdf_page": 30}, {"title": "Index", "pdf_page": 60}],
+            [],
+        )
+        self.assertEqual((lone_back[-1]["start_page"], lone_back[-1]["end_page"], lone_back[-1]["role"]), (60, 60, "back_matter"))
+        #    (b) Short booklet (< 30p) does NOT merge 2p chapters
+        short_book = bs._build_split_plan(
+            20,
+            [{"title": "Ch 1", "pdf_page": 1}, {"title": "Ch 2", "pdf_page": 3}, {"title": "Ch 3", "pdf_page": 10}],
+            [],
+        )
+        self.assertEqual(len(short_book), 3)
+        self.assertEqual(short_book[0]["pages"], 2)
 
 
 if __name__ == "__main__":

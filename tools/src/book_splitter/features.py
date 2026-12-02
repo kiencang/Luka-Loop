@@ -8,6 +8,7 @@ from typing import Any
 
 from .constants import (
     _CHAPTER_HEADING_RE,
+    _CTRL_CHARS_RE,
     _EDGE_PAGE_NUM_RE,
     _STANDALONE_PAGE_NUM_RE,
     _WHITESPACE_RE,
@@ -106,6 +107,8 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
             if not spans:
                 continue
             pieces: list[str] = []
+            hf_pieces: list[str] = []
+            prev_sp_x1: float | None = None
             max_size = 0.0
             weighted_size = 0.0
             char_count = 0
@@ -115,6 +118,15 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
                 if not t:
                     continue
                 pieces.append(t)
+                sp_bbox = sp.get("bbox")
+                if prev_sp_x1 is not None and sp_bbox and (float(sp_bbox[0]) - prev_sp_x1) >= 10.0:
+                    hf_pieces.append("   ")
+                # Preserve control/tab separators (e.g. InDesign right-indent tab \x1f) and >=2 spaces for edge page nums
+                hf_t = _CTRL_CHARS_RE.sub("   ", t)
+                hf_t = re.sub(r"[ \u00a0]{2,}", "   ", hf_t)
+                hf_pieces.append(hf_t)
+                if sp_bbox and t.strip():
+                    prev_sp_x1 = float(sp_bbox[2])
                 stripped = t.strip()
                 if stripped:
                     sz = float(sp.get("size", 0.0) or 0.0)
@@ -128,6 +140,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
             text = _WHITESPACE_RE.sub(" ", "".join(pieces)).strip()
             if not text or char_count == 0:
                 continue
+            hf_text = re.sub(r"[ \u00a0]{2,}", "   ", "".join(hf_pieces)).strip()
             bbox = line.get("bbox", (0.0, 0.0, 0.0, 0.0))
             y0 = float(bbox[1]) / page_h
             y1 = float(bbox[3]) / page_h
@@ -136,6 +149,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
             lines_out.append(
                 {
                     "text": text,
+                    "hf_text": hf_text,
                     "size": weighted_size / float(char_count),
                     "max_size": max_size,
                     "bold": is_bold,
@@ -179,18 +193,28 @@ def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
         hf_nums: list[int] = []
         hf_labels: set[str] = set()
         max_font = 0.0
+        min_y0 = min((ln["y0"] for ln in lines), default=1.0)
+        max_y1 = max((ln["y1"] for ln in lines), default=0.0)
         for ln in lines:
             max_font = max(max_font, ln["max_size"])
-            in_band = ln["y0"] <= 0.14 or ln["y1"] >= 0.86
+            # Include standard 14% top/bottom bands PLUS topmost/bottommost text rows on wide-margin books
+            # (e.g. 6x9 trim centered on US Letter/A4 where running headers sit at y0=0.14..0.20).
+            in_band = (
+                ln["y0"] <= 0.14
+                or ln["y1"] >= 0.86
+                or (min_y0 <= 0.25 and (ln["y0"] - min_y0) <= 0.015)
+                or (max_y1 >= 0.75 and (max_y1 - ln["y1"]) <= 0.015)
+            )
             if in_band:
                 txt = ln["text"].strip()
+                hf_txt = str(ln.get("hf_text") or txt).strip()
                 m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt)
                 if m_standalone:
                     val = int(m_standalone.group(1))
                     if 1 <= val <= 9999:
                         hf_nums.append(val)
                 else:
-                    for m_edge in _EDGE_PAGE_NUM_RE.finditer(txt):
+                    for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
                         raw_n = m_edge.group(1) or m_edge.group(2)
                         if raw_n:
                             val = int(raw_n)
@@ -209,10 +233,11 @@ def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
         for ln in lines:
             if ln["y0"] > 0.60:
                 continue
-            is_running_head = ln["y0"] < 0.09 and ln["max_size"] <= body_size * 1.10
+            eff_size = ln["size"]
+            is_running_head = ln["y0"] < 0.09 and eff_size <= body_size * 1.10
             if is_running_head:
                 continue
-            if ln["max_size"] >= body_size * 1.12:
+            if eff_size >= body_size * 1.12:
                 if len(large_prominent) < 16:
                     large_prominent.append(ln)
             elif ln["bold"] and len(ln["text"]) <= 100:
@@ -238,7 +263,7 @@ def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
             }
 
         merged_headings: list[dict[str, Any]] = [
-            _make_heading_item(ln["text"], ln["max_size"], ln["bold"], ln["y0"]) for ln in top_prominent
+            _make_heading_item(ln["text"], ln["size"], ln["bold"], ln["y0"]) for ln in top_prominent
         ]
         for i in range(len(top_prominent) - 1):
             a = top_prominent[i]
@@ -246,7 +271,7 @@ def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
             if (b["y0"] - a["y1"]) <= 0.09:
                 comb = f"{a['text']} {b['text']}"
                 merged_headings.append(
-                    _make_heading_item(comb, max(a["max_size"], b["max_size"]), a["bold"] or b["bold"], a["y0"])
+                    _make_heading_item(comb, max(a["size"], b["size"]), a["bold"] or b["bold"], a["y0"])
                 )
             if i + 2 < len(top_prominent):
                 c = top_prominent[i + 2]

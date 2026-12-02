@@ -9,6 +9,8 @@ from typing import Any
 # Generous hard caps for high reliability while keeping token usage tightly bounded
 MAX_SPLIT_PAGES = 3000  # safety ceiling for book splitting (0 disables in Python dev calls)
 DEFAULT_MAX_CHAPTER_PAGES = 100
+DEFAULT_MIN_CHAPTER_PAGES = 3  # merge <3p fragments into same-role neighbors on books >= 30p
+MIN_PAGES_FOR_TINY_MERGE = 30
 SCAN_SAMPLE_COUNT = 20
 MIN_TEXT_CHARS_PER_PAGE = 30
 MIN_TEXT_PAGE_RATIO = 0.25
@@ -93,14 +95,21 @@ _CHAPTER_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 _BACK_MATTER_RE = re.compile(
-    r"^(?:appendix|appendices|annex|annexes|references|bibliography|index|symbol\s+index|glossary|acronyms|abbreviations|"
+    r"^(?:appendix|appendices|annex|annexes|back\s+matter|references|bibliography|index|symbol\s+index|glossary|acronyms|abbreviations|"
     r"epilogue|afterword|notes|further\s+reading|solutions|answers|answer\s+key|colophon|"
     r"(?:photo|image|figure|illustration)\s+credits|versioning\s+history|"
     r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
     re.IGNORECASE,
 )
 _BARE_APPENDIX_TITLE_RE = re.compile(r"^appendi(?:x|ces)\s*$", re.IGNORECASE)
+_BARE_WRAPPER_BACK_RE = re.compile(r"^(?:appendi(?:x|ces)|annex(?:es)?|back\s+matter)\s*$", re.IGNORECASE)
 _BACK_MATTER_INDEX_SUFFIX_RE = re.compile(r"^[A-Za-zÀ-Ỹ].*\bindex(?:es)?$", re.IGNORECASE)
+_BACK_MATTER_LIST_RE = re.compile(
+    r"^list\s+of\s+(?:figures|tables|exercises|problems|illustrations|symbols|notations|algorithms|listings|abbreviations|acronyms)\b",
+    re.IGNORECASE,
+)
+_BACK_MATTER_ABOUT_AUTHOR_RE = re.compile(r"^about\s+(?:the\s+)?authors?\b", re.IGNORECASE)
+_LETTERED_APPENDIX_RE = re.compile(r"^([A-Z])(?:\.|:)?\s+\S")
 _CHAPTER_END_SECTION_RE = re.compile(
     r"^(?:exercises?|problems?|problem\s+sets?|review\s+questions?|study\s+questions?|"
     r"discussion\s+questions?|key\s+terms?|chapter\s+summary|summary|conclusions?|"

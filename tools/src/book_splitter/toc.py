@@ -11,6 +11,7 @@ from .constants import (
     _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
     _BARE_APPENDIX_TITLE_RE,
+    _BARE_WRAPPER_BACK_RE,
     _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
@@ -114,8 +115,30 @@ def _extract_primary_and_subs(
         return [], []
     min_lvl = min(int(e.get("level", 1)) for e in entries)
     if primary_lvl <= min_lvl:
-        primaries = [dict(e) for e in entries if int(e.get("level", 1)) == primary_lvl]
-        subs = [dict(e) for e in entries if int(e.get("level", 1)) == primary_lvl + 1]
+        primaries = []
+        subs = []
+        cur_primary: dict[str, Any] | None = None
+        for e in entries:
+            lvl = int(e.get("level", 1))
+            if lvl == primary_lvl:
+                item = dict(e)
+                item["_has_own_children"] = False
+                item["_first_child_page"] = None
+                primaries.append(item)
+                cur_primary = item
+            elif lvl == primary_lvl + 1:
+                if cur_primary is not None:
+                    cur_primary["_has_own_children"] = True
+                    cp = int(e.get("pdf_page", 0))
+                    if cp > 0 and (cur_primary["_first_child_page"] is None or cp < cur_primary["_first_child_page"]):
+                        cur_primary["_first_child_page"] = cp
+                sub_item = dict(e)
+                sub_item["sub_depth"] = 1
+                subs.append(sub_item)
+            elif lvl == primary_lvl + 2:
+                sub_item = dict(e)
+                sub_item["sub_depth"] = 2
+                subs.append(sub_item)
         return _demote_repeated_chapter_end_sections(primaries, subs)
 
     parent_lvl = primary_lvl - 1
@@ -129,13 +152,25 @@ def _extract_primary_and_subs(
 
     idx = 0
     n = len(entries)
+    cur_pre: dict[str, Any] | None = None
     # Any primary-level entries before the first parent_lvl node
     while idx < n and int(entries[idx].get("level", 1)) != parent_lvl:
         lvl = int(entries[idx].get("level", 1))
         if lvl == primary_lvl:
-            primaries.append(dict(entries[idx]))
+            item = dict(entries[idx])
+            item["_has_own_children"] = False
+            primaries.append(item)
+            cur_pre = item
         elif lvl == primary_lvl + 1:
-            subs.append(dict(entries[idx]))
+            if cur_pre is not None:
+                cur_pre["_has_own_children"] = True
+            sub_item = dict(entries[idx])
+            sub_item["sub_depth"] = 1
+            subs.append(sub_item)
+        elif lvl == primary_lvl + 2:
+            sub_item = dict(entries[idx])
+            sub_item["sub_depth"] = 2
+            subs.append(sub_item)
         idx += 1
 
     while idx < n:
@@ -175,12 +210,43 @@ def _extract_primary_and_subs(
             p_div = dict(parent)
             p_div["is_part_divider"] = True
             primaries.append(p_div)
-            primaries.extend(dict(d) for d in direct)
-            subs.extend(dict(g) for g in grand)
+            cur_d: dict[str, Any] | None = None
+            for d in desc:
+                dlvl = int(d.get("level", 1))
+                if dlvl == primary_lvl:
+                    d_item = dict(d)
+                    d_item["_has_own_children"] = False
+                    d_item["_first_child_page"] = None
+                    primaries.append(d_item)
+                    cur_d = d_item
+                elif dlvl == primary_lvl + 1:
+                    if cur_d is not None:
+                        cur_d["_has_own_children"] = True
+                        cp = int(d.get("pdf_page", 0))
+                        if cp > 0 and (cur_d["_first_child_page"] is None or cp < cur_d["_first_child_page"]):
+                            cur_d["_first_child_page"] = cp
+                    g_item = dict(d)
+                    g_item["sub_depth"] = 1
+                    subs.append(g_item)
+                elif dlvl == primary_lvl + 2:
+                    gg_item = dict(d)
+                    gg_item["sub_depth"] = 2
+                    subs.append(gg_item)
         else:
             # Standalone lvl1 section (Front Matter, Chapter 1 Introduction, Solutions, Appendix, Index)
-            primaries.append(dict(parent))
-            subs.extend(dict(d) for d in direct)
+            p_item = dict(parent)
+            p_item["_has_own_children"] = bool(direct)
+            direct_pages = [int(d.get("pdf_page", 0)) for d in direct if int(d.get("pdf_page", 0)) > 0]
+            p_item["_first_child_page"] = min(direct_pages) if direct_pages else None
+            primaries.append(p_item)
+            for d in direct:
+                d_sub = dict(d)
+                d_sub["sub_depth"] = 1
+                subs.append(d_sub)
+            for g in grand:
+                g_sub = dict(g)
+                g_sub["sub_depth"] = 2
+                subs.append(g_sub)
 
     return _demote_repeated_chapter_end_sections(primaries, subs)
 
@@ -239,17 +305,31 @@ def _extract_page_heading_lines(page: Any) -> tuple[int, list[tuple[float, int, 
         if blk.get("type") != 0:
             continue
         for ln in blk.get("lines", []):
-            ltxt = _clean_bookmark_title("".join(sp.get("text", "") for sp in ln.get("spans", [])))
+            spans = ln.get("spans", [])
+            ltxt = _clean_bookmark_title("".join(sp.get("text", "") for sp in spans))
             if not ltxt:
                 continue
             total_chars += len(ltxt)
             y0n = float(ln["bbox"][1]) / h_pg
-            if y0n < 0.065 or y0n > 0.93:
+            if y0n < 0.025 or y0n > 0.93:
                 continue
+            # Preserve narrow-margin large/bold chapter/appendix headings at y0=0.025..0.065 (e.g. AsciiDoc),
+            # while still skipping small running headers sitting in the top 6.5% band.
+            if y0n < 0.065:
+                max_sz = max((float(sp.get("size", 0.0) or 0.0) for sp in spans if (sp.get("text") or "").strip()), default=0.0)
+                is_bold = any(
+                    (int(sp.get("flags", 0) or 0) & 16)
+                    or ("bold" in str(sp.get("font", "") or "").lower())
+                    for sp in spans
+                    if (sp.get("text") or "").strip()
+                )
+                if max_sz < 13.0 and not is_bold:
+                    continue
             ln_norm = _normalize_text(ltxt, strip_accents=True)
             if not ln_norm:
                 continue
             lines_out.append((y0n, len(ltxt), ln_norm, frozenset(ln_norm.split())))
+    lines_out.sort(key=lambda item: item[0])
     return total_chars, lines_out
 
 
@@ -259,21 +339,36 @@ def _cached_lines_match_heading(
     *,
     top_only: bool = False,
 ) -> bool:
-    """Match `title` against cached page lines from `_extract_page_heading_lines`."""
+    """Match `title` against single lines and consecutive 2-line headings from `_extract_page_heading_lines`."""
     q_norm = _normalize_text(title, strip_accents=True)
     if not q_norm:
         return False
     q_toks = [t for t in q_norm.split() if len(t) >= 3 and t not in _STOPWORDS] or q_norm.split()
-    for y0n, raw_len, ln_norm, ln_set in lines:
-        if top_only and (y0n > 0.35 or raw_len > 80):
-            continue
+    is_plural_appendices = q_norm == "appendices"
+
+    def _matches(y0n: float, raw_len: int, ln_norm: str, ln_set: frozenset[str]) -> bool:
+        if top_only and (y0n > 0.35 or raw_len > 110):
+            return False
         if ln_norm == q_norm:
+            return True
+        if is_plural_appendices and raw_len <= 80 and ("appendix" in ln_set or "appendices" in ln_set):
             return True
         if not top_only and len(q_norm) >= 5 and q_norm in ln_norm:
             return True
-        if raw_len <= 80 and q_toks:
+        if raw_len <= 110 and q_toks:
             if (sum(1 for t in q_toks if t in ln_set) / float(len(q_toks))) >= 0.80:
                 return True
+        return False
+
+    for idx_ln, (y0n, raw_len, ln_norm, ln_set) in enumerate(lines):
+        if _matches(y0n, raw_len, ln_norm, ln_set):
+            return True
+        # Join adjacent 2-line headings (e.g. "APPENDIX D" + "The Expenditure-Output Model")
+        if idx_ln + 1 < len(lines):
+            y2, len2, norm2, set2 = lines[idx_ln + 1]
+            if 0.0 <= (y2 - y0n) <= 0.09 and (raw_len + len2) <= 120:
+                if _matches(y0n, raw_len + 1 + len2, f"{ln_norm} {norm2}", ln_set | set2):
+                    return True
     return False
 
 
@@ -353,17 +448,18 @@ def _snap_off_by_one_bookmarks(
                     break
             continue
 
-        # Case 2: Wrapper back-matter bookmark (e.g. "Appendices") sitting on last prose page of previous chapter
-        # right before its own direct child bookmark at p+1 or p+2.
-        child_pages = sorted(
-            int(s["pdf_page"])
-            for s in subs
-            if p < int(s["pdf_page"]) <= min(upper_bound, p + 2)
-        )
-        if child_pages:
-            if cur_chars >= 80:
-                entry["pdf_page"] = child_pages[0]
-                continue
+        # Case 2: Bare wrapper back-matter bookmark (e.g. "Appendices" / "Back Matter", NOT a titled
+        # "Appendix D ...") sitting on last prose page of previous chapter right before its own first direct
+        # child bookmark at p+1 or p+2 (never fires if its own child already starts on `p`).
+        first_child_p = entry.get("_first_child_page")
+        if (
+            _BARE_WRAPPER_BACK_RE.match(title)
+            and first_child_p is not None
+            and p < int(first_child_p) <= min(upper_bound, p + 2)
+            and cur_chars >= 80
+        ):
+            entry["pdf_page"] = int(first_child_p)
+            continue
 
         # Case 3: Standard LaTeX off-by-1/2 snap (heading absent on p, crisp top heading on p+1 or p+2)
         snapped_c3 = False
@@ -381,13 +477,16 @@ def _snap_off_by_one_bookmarks(
             continue
 
         # Case 4: Phantom Pandoc/R Bookdown `# (APPENDIX) Appendix {-}` placeholder anchored onto a
-        # subsection page of the preceding chapter (with no "Appendix" heading on p..p+2 and real
-        # appendix chapters starting at a later primary entry).
+        # subsection page of the preceding chapter (never owns direct children, sits within 1..15p of the
+        # next real primary entry, and has no "Appendix"/"Appendices" heading on p..p+2).
+        next_primary_p = int(out[idx + 1]["pdf_page"]) if idx + 1 < len(out) else 0
         if (
             idx > 0
             and idx + 1 < len(out)
             and _BARE_APPENDIX_TITLE_RE.match(title)
-            and any(int(s["pdf_page"]) == p for s in subs)
+            and not entry.get("_has_own_children")
+            and 0 < (next_primary_p - p) <= 15
+            and any(int(s.get("sub_depth", 1)) == 1 and int(s["pdf_page"]) == p for s in subs)
         ):
             entry["_drop_phantom"] = True
 
@@ -446,8 +545,8 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
     if total_pages >= 20 and max_p < int(total_pages * 0.25):
         return False, [], 1
 
-    # Keep only primary_lvl (plus wrapping Part level above and subsection level below)
-    keep_levels = {primary_lvl, primary_lvl + 1}
+    # Keep primary_lvl, wrapping Part level above, plus subsection levels L+1 (priority 1a) and L+2 (priority 1b fallback)
+    keep_levels = {primary_lvl, primary_lvl + 1, primary_lvl + 2}
     if primary_lvl > 1:
         keep_levels.add(primary_lvl - 1)
     filtered = [e for e in cleaned if e["level"] in keep_levels]
