@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.61] - 2026-12-02
+### Changed
+- **Chuẩn hóa mẫu bảng phản hồi & bảng xác nhận 4 cột cố định cho skill `split-pdf-book` (`.agents/skills/split-pdf-book/SKILL.md`):** thống nhất tiêu đề 4 cột `STT | Tên phần | Trang PDF | Số trang` cho cả bảng hỏi xác nhận ở Bước 2 lẫn bảng kết quả sau khi chia xong ở Bước 3, bỏ cột `Ghi chú` dư thừa trong bảng và chuyển phần ghi chú *(chương tự tách `> 100` trang hoặc mốc cần kiểm tra)* xuống ngay bên dưới bảng để kết quả nhất quán, gọn gàng qua mọi lượt chạy.
+
 ## [1.1.60] - 2026-12-02
 ### Security
 - **Gia cố bảo mật nhánh đọc Bookmark & chia sách (`tools/src/book_splitter/`):**

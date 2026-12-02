@@ -70,7 +70,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\split_pdf_book.ps
 - **Quyết định hành động:**
   - **Mọi mốc đều tin cậy cao (`needs_confirmation == false`):** dùng thẳng tệp `work\split_plan.json` đã xuất và chuyển sang **Bước 3 (`SplitBook`)**, không cần hỏi lại người dùng.
   - **Có vài mốc `low`/`medium` kèm `verification_snippets[]`:** đối chiếu ngay tiêu đề & cỡ chữ trong `verification_snippets[]` để chỉnh lại `start_page` chính xác (nếu nhận diện chắc chắn 100% từ trích đoạn thì cập nhật vào `work\split_plan.json` rồi sang Bước 3).
-  - **Vẫn còn mốc nghi ngờ hoặc `too_many_uncertain == true`:** **dừng lại**, trình bày bảng kế hoạch chia dự kiến (STT, tên phần, khoảng trang PDF, số trang, đánh dấu rõ các mốc cần kiểm tra) để người dùng xác nhận/chỉnh sửa trước khi chạy Bước 3.
+  - **Vẫn còn mốc nghi ngờ hoặc `too_many_uncertain == true`:** **dừng lại**, trình bày bảng kế hoạch chia dự kiến theo đúng bộ 4 cột chuẩn (`STT | Tên phần | Trang PDF | Số trang`), kèm dòng ghi chú ngay dưới bảng liệt kê rõ các mốc cần kiểm tra để người dùng xác nhận/chỉnh sửa trước khi chạy Bước 3.
 
 ---
 
@@ -101,4 +101,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\split_pdf_book.ps
     - `Split book into -> <đường_dẫn> (<K> files, <N> pages)` *(theo sau là danh sách từng tệp đã xuất)*
     - `Cleaned temp directory -> <đường_dẫn>\work` *(khi dùng `-CleanDir`)*
 
-- **Quy tắc phản hồi sau khi hoàn tất:** Lấy đúng thư mục và tên tệp thực tế trên stdout, báo gọn cho người dùng bằng bảng liệt kê các phần đã chia (kèm liên kết nhấp được `file:///`, khoảng trang PDF, số trang từng phần và ghi chú rõ chương nào đã được tự động tách nhỏ vì dài trên 100 trang). Nhắc gọn người dùng có thể yêu cầu dịch trực tiếp từng tệp trong thư mục `book-split` vừa tạo.
+- **Quy tắc phản hồi sau khi hoàn tất:** Lấy **đúng tên thư mục và tên tệp thực tế** trên stdout (kể cả khi tự đánh số `_2`, `_3`…), báo gọn cho người dùng theo đúng mẫu cố định bên dưới (**giữ nguyên chính xác 4 tiêu đề cột** `STT | Tên phần | Trang PDF | Số trang`, không thêm cột `Ghi chú` trong bảng; **tránh cụm từ kỹ thuật** như `Tier 0`, `SPLIT QA PASS`, `JSON`, hay nhắc thư mục tạm `work/`):
+
+  ```markdown
+  Đã chia xong cuốn **<Tên sách>** (<N> trang) thành **<K> tệp PDF** trong thư mục `book-split\<tên_thư_mục_thực_tế>\`:
+
+  | STT | Tên phần | Trang PDF | Số trang |
+  | :---: | :--- | :---: | :---: |
+  | 1 | [<tên_tệp_1>.pdf](file:///<đường_dẫn_workspace>/book-split/<tên_thư_mục_thực_tế>/<tên_tệp_1>.pdf) | 1–12 | 12 |
+  | 2 | [<tên_tệp_2>.pdf](file:///<đường_dẫn_workspace>/book-split/<tên_thư_mục_thực_tế>/<tên_tệp_2>.pdf) | 13–45 | 33 |
+  | ... | ... | ... | ... |
+  | <K> | [<tên_tệp_K>.pdf](file:///<đường_dẫn_workspace>/book-split/<tên_thư_mục_thực_tế>/<tên_tệp_K>.pdf) | ... | ... |
+
+  **Ghi chú:** *(chỉ thêm dòng này khi có chương dài > 100 trang được tự động tách nhỏ, vd: "Các phần `03a`–`03d` được tự động tách từ chương **The Controls** vì dài hơn 100 trang."; nếu không có chương nào tự tách thì bỏ dòng này.)*
+  **Trạng thái kiểm định:** Đạt chuẩn (bảo toàn đủ <N>/<N> trang, không sót và không trùng trang).
+  Bạn có thể yêu cầu dịch trực tiếp từng tệp trong thư mục `book-split\<tên_thư_mục_thực_tế>\` như bình thường.
+  ```
+  *(Nếu stdout đã rút gọn danh sách khi có trên `150` tệp, giữ bảng gọn đầu + cuối kèm dòng ghi rõ số tệp còn lại nằm trong thư mục.)*
