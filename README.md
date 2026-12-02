@@ -49,6 +49,7 @@ Với sách PDF **tiêu chuẩn (có lớp văn bản)** dài hàng trăm đến
 
 - Agent tự nhận diện Bookmark điện tử (hoặc tự dò Mục lục in nếu sách không có Bookmark), tự chia nhỏ mọi chương dài trên `100` trang và xuất toàn bộ tệp PDF con vào thư mục riêng `book-split/<tên_sách>/` (giữ nguyên 100% trang, tách riêng phần đầu sách và cuối sách, tự đánh số `_2`, `_3`… nếu chia lại).
 - Sau khi chia xong, bạn có thể yêu cầu dịch từng chương trong `book-split/` như bình thường.
+- Việc chia sách đã được tiến hành kiểm tra trên đa dạng các thể loại sách và có mức chính xác cao, tuy nhiên trên một định dạng quá đặc biệt có thể không như ý, bạn nên kiểm tra lại việc chia tách để đảm bảo đúng ý bạn nhất.
 
 ## Yêu cầu hệ thống
 - **Hệ điều hành:** Windows 10 hoặc Windows 11 **64-bit (x64)** *(bộ công cụ `extract_assets.exe` hiện biên dịch ở kiến trúc x64, chưa hỗ trợ Windows 32-bit), hầu hết các máy tính hiện nay trên thị trường đều là bản 64-bit*.

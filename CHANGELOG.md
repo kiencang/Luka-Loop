@@ -2,9 +2,9 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [Unreleased]
+## [1.1.59] - 2026-12-02
 ### Changed
-- **Tái cấu trúc `tools/src/book_splitter.py` thành package phân tầng một chiều `tools/src/book_splitter/`:** tách mã nguồn bộ chia sách (~3.000 dòng) thành 7 module tách biệt trách nhiệm không vòng phụ thuộc (`constants`, `confinement`, `features`, `toc`, `alignment`, `planner`, `actions` + `__init__.py` giữ nguyên toàn bộ giao diện công khai); đồng bộ tài liệu kiến trúc trong `dev/DEVELOPMENT.md`, `README.md` và `THIRD_PARTY_LICENSES.md`.
+- **Tái cấu trúc `tools/src/book_splitter.py` thành package phân tầng một chiều `tools/src/book_splitter/`:** tách mã nguồn bộ chia sách (~3.000 dòng) thành 7 module tách biệt trách nhiệm không vòng phụ thuộc (`constants`, `confinement`, `features`, `toc`, `alignment`, `planner`, `actions` + `__init__.py` giữ nguyên toàn bộ giao diện công khai); đồng bộ tài liệu kiến trúc và ghi chú kiểm tra kết quả chia sách trong `README.md`, `dev/DEVELOPMENT.md`, `dev/quality_history.md` và `THIRD_PARTY_LICENSES.md`.
 
 ### Fixed
 - **Nâng cao độ chính xác chia sách trên 26 sách học thuật/kỹ thuật đa dạng (17.508 trang, cả Tầng 0, Tầng 1 và kiểm chứng trực quan từng ranh giới trang):**
@@ -17,7 +17,7 @@ Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ 
 
 ## [1.1.58] - 2026-12-01
 ### Added
-- **Skill chia sách PDF tiêu chuẩn thông minh (`split-pdf-book`):**
+- **Skill chia sách PDF (`split-pdf-book`):**
   - Kích hoạt khi người dùng yêu cầu *"chia sách"*, *"tách sách"*, *"tách chương"*, *"chia file PDF"*, *"split book"*… đối với sách PDF tiêu chuẩn (có lớp văn bản) đặt trong `input\`, xuất kết quả gọn vào thư mục riêng `book-split\<tên_sách>\` (tự động đánh số `_2`, `_3`… nếu chia lại, không ghi đè). Từ chối sớm PDF scan thuần ảnh (`SCANNED_PDF`) và áp trần an toàn tối đa `3.000` trang/sách.
   - **Chiến lược 3 tầng tự động (`tools/src/book_splitter.py`, `tools/src/extract_assets.py`, `tools/split_pdf_book.ps1`):**
     - *Tầng 0 (Bookmark điện tử):* kiểm định tính hợp lệ của `doc.get_toc()`, làm sạch byte `\u0000`/ký tự điều khiển, rút gọn stdout theo cấp chương chính (vẫn giữ tiểu mục cấp 2 nội bộ để tách chương dài), tự nhận diện Part chữ La Mã trần kiểu LaTeX (`I`, `II`, `III`…) theo 3 điều kiện cấu trúc chặt, tự hấp thụ trang ngăn Part 0–2 trang vào đầu chương liền sau, tự gộp phần đầu sách theo `PageLabels` khi có tiền tố phi-Ả Rập (`i, ii...`) nhưng vẫn bảo vệ `Chapter 1`, và hỗ trợ `-PlanOut` ghi thẳng kế hoạch JSON vào `work\`.
