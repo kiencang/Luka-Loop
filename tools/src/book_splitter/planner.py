@@ -12,6 +12,8 @@ from .constants import (
     _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_LIST_RE,
     _BACK_MATTER_RE,
+    _BACK_MATTER_TRAILING_ACK_RE,
+    _BARE_NUMBERED_CH1_RE,
     _BODY_START_STOP_RE,
     _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
@@ -206,42 +208,54 @@ def _subdivide_long_chapter(
             }
         ]
 
-    k = int(math.ceil(count / float(max_chapter_pages)))
-    cut_starts: list[int] = [start_p]
-    cut_reasons: list[str] = ["chapter_start"]
-    cur_start = start_p
-
-    for idx in range(1, k):
-        remaining_parts = k - idx + 1
-        remaining_pages = end_p - cur_start + 1
-        ideal_len = int(round(remaining_pages / float(remaining_parts)))
-        target_p = cur_start + ideal_len
-        # Ensure neither left nor right exceeds max_chapter_pages where feasible
-        min_allowed = max(cur_start + 1, end_p - (k - idx) * max_chapter_pages + 1)
-        max_allowed = min(end_p - (k - idx) + 1, cur_start + max_chapter_pages)
-        if min_allowed > max_allowed:
-            chosen_p = max(cur_start + 1, min(end_p, target_p))
-            reason = "midpoint"
-        else:
-            cand_p, reason, _ = _find_best_subsplit_page(
-                cur_start,
-                end_p,
-                target_p,
-                subsections,
-                features,
-                body_size,
-                doc=doc,
-                min_allowed=min_allowed,
-                max_allowed=max_allowed,
-            )
-            if min_allowed <= cand_p <= max_allowed:
-                chosen_p = cand_p
-            else:
-                chosen_p = max(min_allowed, min(max_allowed, target_p))
+    def _run_subsplit_pass(n_parts: int) -> tuple[list[int], list[str]]:
+        starts: list[int] = [start_p]
+        reasons: list[str] = ["chapter_start"]
+        cur_start = start_p
+        for idx in range(1, n_parts):
+            remaining_parts = n_parts - idx + 1
+            remaining_pages = end_p - cur_start + 1
+            ideal_len = int(round(remaining_pages / float(remaining_parts)))
+            target_p = cur_start + ideal_len
+            # Ensure neither left nor right exceeds max_chapter_pages where feasible
+            min_allowed = max(cur_start + 1, end_p - (n_parts - idx) * max_chapter_pages + 1)
+            max_allowed = min(end_p - (n_parts - idx) + 1, cur_start + max_chapter_pages)
+            if min_allowed > max_allowed:
+                chosen_p = max(cur_start + 1, min(end_p, target_p))
                 reason = "midpoint"
-        cut_starts.append(chosen_p)
-        cut_reasons.append(reason)
-        cur_start = chosen_p
+            else:
+                cand_p, reason, _ = _find_best_subsplit_page(
+                    cur_start,
+                    end_p,
+                    target_p,
+                    subsections,
+                    features,
+                    body_size,
+                    doc=doc,
+                    min_allowed=min_allowed,
+                    max_allowed=max_allowed,
+                )
+                if min_allowed <= cand_p <= max_allowed:
+                    chosen_p = cand_p
+                else:
+                    chosen_p = max(min_allowed, min(max_allowed, target_p))
+                    reason = "midpoint"
+            starts.append(chosen_p)
+            reasons.append(reason)
+            cur_start = chosen_p
+        return starts, reasons
+
+    k = int(math.ceil(count / float(max_chapter_pages)))
+    has_sub_density = len(subsections) >= k
+    # When minimal k packs average chunk length >90% of max_chapter_pages (e.g. 861p/9 = 95.7p),
+    # early chunks easily exhaust total slack and force later chunks onto mid-sentence midpoint cuts.
+    if k >= 2 and has_sub_density and (count / float(k)) > (max_chapter_pages * 0.90):
+        k += 1
+    cut_starts, cut_reasons = _run_subsplit_pass(k)
+    if has_sub_density and "midpoint" in cut_reasons and k < count // max(1, DEFAULT_MIN_CHAPTER_PAGES):
+        alt_starts, alt_reasons = _run_subsplit_pass(k + 1)
+        if alt_reasons.count("midpoint") < cut_reasons.count("midpoint"):
+            cut_starts, cut_reasons = alt_starts, alt_reasons
 
     out_parts: list[dict[str, Any]] = []
     for i, s_p in enumerate(cut_starts):
@@ -490,11 +504,19 @@ def _build_split_plan(
                     break
                 cand_title = str(cand.get("title") or "").strip()
                 cand_label = str(cand.get("label") or "").strip()
+                is_bare_ch1 = bool(
+                    _BARE_NUMBERED_CH1_RE.match(cand_title)
+                    and any(
+                        re.match(r"^2(?:[.:]|\s+)\S", str(nxt.get("title") or "").strip())
+                        for nxt in deduped[first_body_idx + 1 : first_body_idx + 4]
+                    )
+                )
                 if (
                     cand.get("is_part_divider")
                     or cand.get("absorbed_part_divider")
                     or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_title)
                     or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_label)
+                    or is_bare_ch1
                 ):
                     break
                 first_body_idx += 1
@@ -547,6 +569,7 @@ def _build_split_plan(
                 lettered_appendix_idxs.add(seq_run[0])
 
     num_width = max(2, len(str(len(body_entries))))
+    has_seen_chapter = False
     for idx, ch in enumerate(body_entries):
         s_p = int(ch["pdf_page"])
         e_p = (int(body_entries[idx + 1]["pdf_page"]) - 1) if idx + 1 < len(body_entries) else total_pages
@@ -559,6 +582,7 @@ def _build_split_plan(
         label = _clean_bookmark_title(ch.get("label") or "", max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
         display_title = f"{label}: {title}" if (label and label.lower() not in title.lower()) else title
         explicit_back = str(ch.get("role") or "").strip().lower() == "back_matter"
+        in_early_front_zone = (not has_seen_chapter) and s_p < int(total_pages * 0.25)
         is_unnumbered_back_index = bool(
             s_p >= int(total_pages * 0.65)
             and len(title.split()) <= 6
@@ -572,16 +596,24 @@ def _build_split_plan(
         is_trailing_about_author = bool(
             s_p >= int(total_pages * 0.85) and _BACK_MATTER_ABOUT_AUTHOR_RE.match(title)
         )
-        is_back = (
-            explicit_back
-            or (idx in lettered_appendix_idxs)
-            or bool(_BACK_MATTER_RE.match(title))
-            or bool(_BACK_MATTER_RE.match(label))
-            or is_unnumbered_back_index
-            or is_trailing_back_list
-            or is_trailing_about_author
+        is_trailing_ack = bool(
+            s_p >= int(total_pages * 0.80) and _BACK_MATTER_TRAILING_ACK_RE.match(title)
+        )
+        is_back = explicit_back or (
+            (not in_early_front_zone)
+            and (
+                (idx in lettered_appendix_idxs)
+                or bool(_BACK_MATTER_RE.match(title))
+                or bool(_BACK_MATTER_RE.match(label))
+                or is_unnumbered_back_index
+                or is_trailing_back_list
+                or is_trailing_about_author
+                or is_trailing_ack
+            )
         )
         role = "back_matter" if is_back else "chapter"
+        if role == "chapter":
+            has_seen_chapter = True
 
         chapter_subs = [s for s in all_subsections if s_p < int(s["pdf_page"]) <= e_p]
         base_num = str(idx + 1).zfill(num_width)
@@ -614,6 +646,25 @@ def _build_split_plan(
             if "confidence" in ch:
                 item["confidence"] = ch["confidence"]
             parts.append(item)
+
+    # Any untagged section strictly sandwiched between two `back_matter` parts in the final 35% of the book
+    # (e.g. unprefixed Annex / Methodology / Links for Print Edition sitting between References and Notes/Versioning)
+    # is also back_matter unless explicitly labeled as a numbered Chapter/Part/Epilogue/Afterword.
+    back_indices = [i for i, p in enumerate(parts) if p.get("role") == "back_matter"]
+    if len(back_indices) >= 2:
+        first_bm, last_bm = back_indices[0], back_indices[-1]
+        for i in range(first_bm + 1, last_bm):
+            p = parts[i]
+            if p.get("role") != "chapter":
+                continue
+            if int(p["start_page"]) < int(total_pages * 0.65):
+                continue
+            pt_title = str(p.get("title") or "").strip()
+            if _EXPLICIT_CHAPTER_OR_PART_RE.match(pt_title) or re.match(
+                r"^(?:(?:first|second|third)\s+)?(?:epilogue|afterword)\b", pt_title, re.IGNORECASE
+            ):
+                continue
+            p["role"] = "back_matter"
 
     return _merge_tiny_parts(
         parts,

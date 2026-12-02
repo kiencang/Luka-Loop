@@ -10,12 +10,15 @@ from .constants import (
     _CHAPTER_HEADING_RE,
     _CTRL_CHARS_RE,
     _EDGE_PAGE_NUM_RE,
+    _LETTERSPACED_EDGE_NUM_RE,
+    _PUA_SYMBOL_RE,
     _STANDALONE_PAGE_NUM_RE,
     _WHITESPACE_RE,
     MIN_TEXT_CHARS_PER_PAGE,
     MIN_TEXT_PAGE_RATIO,
     SCAN_SAMPLE_COUNT,
     _clean_bookmark_title,
+    _normalize_pua_digits,
     _normalize_text,
 )
 
@@ -114,15 +117,18 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
             char_count = 0
             is_bold = False
             for sp in spans:
-                t = sp.get("text", "")
+                t = _normalize_pua_digits(sp.get("text", ""))
                 if not t:
                     continue
                 pieces.append(t)
                 sp_bbox = sp.get("bbox")
                 if prev_sp_x1 is not None and sp_bbox and (float(sp_bbox[0]) - prev_sp_x1) >= 10.0:
                     hf_pieces.append("   ")
-                # Preserve control/tab separators (e.g. InDesign right-indent tab \x1f) and >=2 spaces for edge page nums
+                # Preserve control/tab/em/en separators (e.g. InDesign right-indent tab \x1f, \u2002/\u2003),
+                # isolated PUA separator glyphs (e.g. OECD Wingdings pipe \uf07c), and >=2 spaces for edge page nums.
                 hf_t = _CTRL_CHARS_RE.sub("   ", t)
+                hf_t = _PUA_SYMBOL_RE.sub(" | ", hf_t)
+                hf_t = re.sub(r"[\u2002-\u2009\t]+", "   ", hf_t)
                 hf_t = re.sub(r"[ \u00a0]{2,}", "   ", hf_t)
                 hf_pieces.append(hf_t)
                 if sp_bbox and t.strip():
@@ -208,21 +214,32 @@ def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
             if in_band:
                 txt = ln["text"].strip()
                 hf_txt = str(ln.get("hf_text") or txt).strip()
-                m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt)
-                if m_standalone:
-                    val = int(m_standalone.group(1))
-                    if 1 <= val <= 9999:
-                        hf_nums.append(val)
-                else:
-                    for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
-                        raw_n = m_edge.group(1) or m_edge.group(2)
-                        if raw_n:
-                            val = int(raw_n)
-                            if 1 <= val <= 9999:
-                                hf_nums.append(val)
-                # Also capture chapter-page labels like "2-1", "A-3"
-                for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
-                    hf_labels.add(tok.lower())
+                if len(txt) <= 500 and len(hf_txt) <= 500:
+                    m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt) or _STANDALONE_PAGE_NUM_RE.match(hf_txt)
+                    if m_standalone:
+                        val = int(m_standalone.group(1))
+                        if 1 <= val <= 9999:
+                            hf_nums.append(val)
+                    else:
+                        matched_edge = False
+                        for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
+                            raw_n = m_edge.group(1) or m_edge.group(2)
+                            if raw_n:
+                                val = int(raw_n)
+                                if 1 <= val <= 9999:
+                                    hf_nums.append(val)
+                                    matched_edge = True
+                        # Support letterspaced running-header digits (e.g. "3 8   TITLE" or "TITLE   1 0 9")
+                        if not matched_edge:
+                            for m_ls in _LETTERSPACED_EDGE_NUM_RE.finditer(hf_txt):
+                                raw_ls = (m_ls.group(1) or m_ls.group(2) or "").replace(" ", "")
+                                if raw_ls.isdigit():
+                                    val = int(raw_ls)
+                                    if 1 <= val <= 9999:
+                                        hf_nums.append(val)
+                    # Also capture chapter-page labels like "2-1", "A-3"
+                    for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
+                        hf_labels.add(tok.lower())
 
         # Collect prominent lines in top 60% (excluding tiny running headers in top 9%).
         # Keep all larger-than-body headings (up to 16) and cap body-sized bold lines (up to 6)

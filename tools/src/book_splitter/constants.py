@@ -9,7 +9,7 @@ from typing import Any
 # Generous hard caps for high reliability while keeping token usage tightly bounded
 MAX_SPLIT_PAGES = 3000  # safety ceiling for book splitting (0 disables in Python dev calls)
 DEFAULT_MAX_CHAPTER_PAGES = 100
-DEFAULT_MIN_CHAPTER_PAGES = 3  # merge <3p fragments into same-role neighbors on books >= 30p
+DEFAULT_MIN_CHAPTER_PAGES = 5  # merge <5p fragments into same-role neighbors on books >= 30p
 MIN_PAGES_FOR_TINY_MERGE = 30
 SCAN_SAMPLE_COUNT = 20
 MIN_TEXT_CHARS_PER_PAGE = 30
@@ -39,6 +39,7 @@ MAX_RAW_TOC_FLOOR = 5_000  # minimum raw-bookmark allowance for short PDFs
 MAX_RAW_TOC_PER_PAGE = 15  # density-scaled allowance: min(50_000, max(5_000, total_pages * 15))
 RAW_TOC_PRUNE_THRESHOLD = 10_000  # above 10k raw bookmarks, keep levels <= 3 cleanly in O(N)
 MAX_SPLIT_PARTS = 500  # hard cap on output PDF files in split_book (safe for 3,000p books, blocks disk bombs)
+MAX_RESOLVE_ENTRIES = 1000  # hard cap on Tier-1 ResolveSplit TOC entries (prevents O(E*P) CPU exhaustion)
 MAX_BOOKMARK_SNAP_UNIQUE_PAGES = 250  # unique page-parse budget in _snap_off_by_one_bookmarks
 MAX_SPEC_JSON_BYTES = 10 * 1024 * 1024  # 10 MB hard cap for -SpecJson files
 
@@ -52,26 +53,65 @@ _NON_TOC_LIST_RE = re.compile(
     r"illustrations|abbreviations|symbols|acronyms|boxes|maps|plates|charts|"
     r"examples|algorithms|(?:code\s+)?listings|changes)|"
     r"errata|change\s+log|revision\s+history|document\s+history|record\s+of\s+changes|summary\s+of\s+changes|"
-    r"danh\s+mục\s+(?:hình|bảng|từ\s+viết\s+tắt))(?:\b|$)",
+    r"danh\s+mục\s+(?:hình|bảng|từ\s+viết\s+tắt))(?:\b|$)|"
+    r"^\s*(?:figures|tables|boxes|illustrations|maps|charts|plates)\s*$",
     re.IGNORECASE,
 )
+_TOC_STOP_PROSE_HEAD_RE = re.compile(
+    r"^\s*(?:preface|foreword|acknowledg(?:e)?ments?|executive\s+summary|introduction|abbreviations(?:\s+and\s+acronyms)?)\s*$",
+    re.IGNORECASE,
+)
+_STRICT_ROMAN_PAGE_PAT = (
+    r"(?:c(?:xc|xl|l?x{0,3})?(?:ix|iv|v?i{0,3})?|"
+    r"(?:xc|xl|l?x{1,3}|l)(?:ix|iv|v?i{0,3})?|"
+    r"(?:ix|iv|v?i{1,3}|v))"
+)
 _TOC_PAGE_TOKEN_RE = re.compile(
-    r"^(?:\d{1,4}|[ivxlcdm]{1,6}|\d{1,2}-\d{1,3}|[A-Z]-\d{1,3})$",
+    rf"^(?:\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}}|[A-Z]-\d{{1,3}})$",
     re.IGNORECASE,
 )
 _TOC_LINE_TRAILING_PAGE_RE = re.compile(
-    r"^(?P<head>.{3,}?)(?:\.{2,}|·{2,}|-{2,}|–{2,}|—{2,}|_{2,}|\s{2,}|\s)"
-    r"(?P<page>\d{1,4}|[ivxlcdm]{1,6}|\d{1,2}-\d{1,3})\s*$",
+    r"^(?P<head>.{3,}?)(?:(?<![.·\-–—_\ufffd])[.·\-–—_\ufffd]{2,}+|(?<!\s)\s++)\s*+"
+    rf"(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}})[ \t]*+$",
+    re.IGNORECASE,
+)
+_MONTH_YEAR_TAIL_RE = re.compile(
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r",?\s+(?:1[89]\d{2}|20\d{2})\s*$",
     re.IGNORECASE,
 )
 _WEAK_TOC_HEAD_END_RE = re.compile(r"[=+\-,({\[<>]$")
-_TOC_DOTTED_RE = re.compile(r"(?:\.{3,}|·{3,}|-{3,}|–{3,}|—{3,}|_{3,}|…{2,})")
+_TOC_DOTTED_RE = re.compile(r"(?:\.{3,}|·{3,}|-{3,}|–{3,}|—{3,}|_{3,}|…{2,}|\ufffd{3,})")
 _LONG_DOT_LEADER_RE = re.compile(
-    r"\s*(?:(?:\.\s*){4,}|(?:·\s*){4,}|(?:-\s*){4,}|(?:–\s*){4,}|(?:—\s*){4,}|(?:_\s*){4,}|…{2,})\s*"
+    r"(?:(?:\. ?){4,}|(?:· ?){4,}|(?:- ?){4,}|(?:– ?){4,}|(?:— ?){4,}|(?:_ ?){4,}|…{2,}|(?:\ufffd ?){3,})"
 )
 _WORD_NUM_PAT = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
 _PART_LABEL_RE = re.compile(
     rf"^(?:part|phần|phan|book|section)\s+(?:[ivxlcdm]+|\d+|{_WORD_NUM_PAT})\b",
+    re.IGNORECASE,
+)
+_SECTION_LABEL_RE = re.compile(
+    rf"^section\s+(?:[ivxlcdm]+|\d+|{_WORD_NUM_PAT})\b",
+    re.IGNORECASE,
+)
+_WORD_INTERNAL_BOOKMARK_RE = re.compile(
+    r"^_(?:Hlk|Ref|Toc|GoBack|Hlt|OLE_LINK|BookMark)\w*$",
+    re.IGNORECASE,
+)
+_FILENAME_BOOKMARK_RE = re.compile(
+    r"(?:\.(?:pdf|docx?|indd|qxd|fm|eps|ps|ai)\s*$|"
+    r"^(?!.*\s).*(?:cover[-_]?front|cover[-_]?back|front[-_]?cover|back[-_]?cover|"
+    r"blank[-_]?page|interior[-_]?screen|pdfx\d|press[-_]?ready|print[-_]?ready|final[-_]?v?\d))",
+    re.IGNORECASE,
+)
+_AUX_BOOKMARK_CONTAINER_RE = re.compile(
+    r"^(?:list\s+of\s+)?(?:boxes|figures|tables|maps|charts|illustrations|diagrams|text\s+boxes|"
+    r"tables\s+and\s+figures|figures\s+and\s+tables)$",
+    re.IGNORECASE,
+)
+_BARE_SPLIT_CHAPTER_LABEL_RE = re.compile(
+    rf"^(?:chapter|ch\.|chương|chuong|appendix|annex)\s+(?:\d+|[A-Z]|[ivxlcdm]+|{_WORD_NUM_PAT})\.?\s*$",
     re.IGNORECASE,
 )
 _BARE_ROMAN_PART_RE = re.compile(
@@ -81,6 +121,7 @@ _EXPLICIT_CHAPTER_OR_PART_RE = re.compile(
     rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})\b",
     re.IGNORECASE,
 )
+_BARE_NUMBERED_CH1_RE = re.compile(r"^1(?:[.:]|\s+)\S")
 _BODY_START_STOP_RE = re.compile(
     rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})\b|"
     r"^\d+(?:\.|:)?\s+[A-ZÀ-Ỹ]|^introduction\s*$",
@@ -95,9 +136,10 @@ _CHAPTER_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 _BACK_MATTER_RE = re.compile(
-    r"^(?:appendix|appendices|annex|annexes|back\s+matter|references|bibliography|index|symbol\s+index|glossary|acronyms|abbreviations|"
-    r"epilogue|afterword|notes|further\s+reading|solutions|answers|answer\s+key|colophon|"
-    r"(?:photo|image|figure|illustration)\s+credits|versioning\s+history|"
+    r"^(?:appendix|appendices|statistical\s+appendi(?:x|ces|xes)|annex|annexes|back\s+matter|"
+    r"references|bibliography|selected\s+bibliography|works\s+cited|index|symbol\s+index|glossary|acronyms|abbreviations|"
+    r"notes|further\s+reading|suggested\s+reading|solutions|answers|answer\s+key|colophon|back\s*cover|"
+    r"(?:photo|image|figure|illustration)\s+credits|versioning\s+history|links\s+for\s+print(?:\s+edition)?|"
     r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
     re.IGNORECASE,
 )
@@ -109,6 +151,7 @@ _BACK_MATTER_LIST_RE = re.compile(
     re.IGNORECASE,
 )
 _BACK_MATTER_ABOUT_AUTHOR_RE = re.compile(r"^about\s+(?:the\s+)?authors?\b", re.IGNORECASE)
+_BACK_MATTER_TRAILING_ACK_RE = re.compile(r"^acknowledg(?:e)?ments?\b", re.IGNORECASE)
 _LETTERED_APPENDIX_RE = re.compile(r"^([A-Z])(?:\.|:)?\s+\S")
 _CHAPTER_END_SECTION_RE = re.compile(
     r"^(?:exercises?|problems?|problem\s+sets?|review\s+questions?|study\s+questions?|"
@@ -118,22 +161,35 @@ _CHAPTER_END_SECTION_RE = re.compile(
     re.IGNORECASE,
 )
 _FRONT_MATTER_RE = re.compile(
-    r"^(?:cover|title\s+page|half\s+title|copyright|license|dedications?|contributors?|"
-    r"contents|table\s+of\s+contents|brief\s+contents|"
-    r"list\s+of\s+(?:figures|tables|contributors|abbreviations|acronyms|symbols|boxes|maps|plates|charts)|"
-    r"abstract|keywords|errata|executive\s+summary|revision\s+history|change\s+log|"
-    r"preface|foreword|acknowledg(?:e)?ments?|about\s+(?:the|this)\s+(?:author|book)|"
-    r"how\s+to\s+use|summary\s+of\s+notation|notation|"
-    r"bìa|mục\s+lục|lời\s+nói\s+đầu|lời\s+tựa|lời\s+cảm\s+ơn)\b",
+    r"^(?:cover|front\s*cover|title\s+page|half[\s-]+title|copyright|license|dedications?|contributors?|epigraph|"
+    r"contents|table\s+of\s+contents|brief\s+contents|summary\s+of\s+contents|series\s+page|"
+    r"list\s+of\s+(?:figures|tables|contributors|abbreviations|acronyms|symbols|boxes|maps|plates|charts|illustrations)|"
+    r"(?:photo|image|figure|illustration)\s+credits|"
+    r"abstract|keywords|errata|executive\s+summary|revision\s+history|change\s+log|reader['’]s\s+guide|"
+    r"preface|foreword|acknowledg(?:e)?ments?|about\s+(?:the|this)\s+(?:author|book|manual)|"
+    r"how\s+to\s+use|summary\s+of\s+notation|notation|abbreviations(?:\s+and\s+glossary)?|"
+    r"bìa|mục\s+lục|lời\s+nói\s+đầu|lời\s+tựa|lời\s+cảm\s+ơn)\b|"
+    r"(?>^.*?creative\s+commons).*?\bpreface\s*$",
     re.IGNORECASE,
 )
 _STANDALONE_PAGE_NUM_RE = re.compile(
-    r"^(?:page\s+|trang\s+|p\.?\s*)?[—–\-\|•·\[\(]*\s*(\d{1,4})\s*[—–\-\|•·\]\)]*$",
+    r"^(?:page\s+|trang\s+|p\.?\s*)?[—–\-\|•·\[\(]*+\s*+(\d{1,4})\s*+[—–\-\|•·\]\)]*+$",
     re.IGNORECASE,
 )
 _EDGE_PAGE_NUM_RE = re.compile(
-    r"(?:^|\s{2,}|\|\s*|[—–]\s*)(\d{1,4})\s*$|^\s*(\d{1,4})(?:\s{2,}|\s*\||\s*[—–])"
+    r"(?:^|(?<!\s)\s{2,}+|\|\s*+|[—–]\s*+)(\d{1,4})\s*+$|^\s*+(\d{1,4})(?:\s{2,}+|\s*+\||\s*+[—–])"
 )
+_LETTERSPACED_EDGE_NUM_RE = re.compile(
+    r"(?:^|(?<!\s)\s{2,}+|\|\s*+)(\d(?: \d){1,3})\s*+$|^\s*+(\d(?: \d){1,3})(?:\s{2,}+|\s*+\|)"
+)
+_PUA_DIGIT_TRANS = str.maketrans(
+    {
+        **{0xF643 + i: str(i) for i in range(10)},  # Adobe Minion/Garamond/Caslon Pro oldstyle PUA digits
+        **{0xF730 + i: str(i) for i in range(10)},  # Adobe Corporate Use standard oldstyle PUA digits
+    }
+)
+_PUA_SYMBOL_RE = re.compile(r"[\ue000-\uf8ff]")
+_LEADING_BULLET_RE = re.compile(r"^[•●▪▫▸‣◆◇○■□\-\s]+")
 _NON_ALNUM_RE = re.compile(r"[^\w\s]+", re.UNICODE)
 _CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -149,9 +205,16 @@ _STOPWORDS = frozenset(
 # ------------------------------------------------------------------------------
 
 
+def _normalize_pua_digits(text: str) -> str:
+    """Convert Adobe Expert/Pro PUA oldstyle digits (U+F643..F64C, U+F730..F739) to ASCII '0'..'9'."""
+    if not text:
+        return ""
+    return text.translate(_PUA_DIGIT_TRANS)
+
+
 def _clean_bookmark_title(raw: Any, *, max_chars: int = 0) -> str:
-    """Strip control/NUL bytes and invisible Unicode `Cf` chars (Zero-Width, Bidi, Tag), and normalize whitespace."""
-    s = _CTRL_CHARS_RE.sub(" ", str(raw or ""))
+    """Strip control/NUL bytes and invisible Unicode `Cf` chars (Zero-Width, Bidi, Tag), normalize PUA digits & whitespace."""
+    s = _normalize_pua_digits(_CTRL_CHARS_RE.sub(" ", str(raw or "")))
     # Strip invisible Unicode Format characters (Cf): Zero-Width (U+200B..U+200F, U+FEFF),
     # Bidi overrides (U+202A..U+202E, U+2066..U+2069), soft hyphen (U+00AD), and Unicode Tag block (U+E0000..U+E007F).
     if any(ord(ch) >= 0xAD for ch in s):
@@ -189,7 +252,7 @@ def _parse_printed_page(val: Any) -> tuple[int | None, str]:
         return None, ""
     if isinstance(val, int) and val >= 1:
         return val, str(val)
-    s = str(val).strip()
+    s = _normalize_pua_digits(str(val)).strip()
     if s.isdigit():
         n = int(s)
         return (n if n >= 1 else None), s

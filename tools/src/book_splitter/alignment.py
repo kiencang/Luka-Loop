@@ -323,6 +323,46 @@ def _align_entries_dp(
     if not entries or lo_page > hi_page:
         return []
 
+    # When no header/footer anchors or PageLabels offset exist (e.g. unnumbered books), bootstrap a coarse
+    # global offset from >=2 unambiguous prominent title hits that agree on the same `pdf_page - printed_page`.
+    # Sample at most 40 numeric entries evenly and stop early once a consensus offset reaches >=5 hits.
+    eff_offset_model = offset_model
+    if offset_model.get("global_offset") is None and not offset_model.get("anchors"):
+        numeric_entries = [
+            (entry, p_int)
+            for entry in entries
+            for p_int, _ in (_parse_printed_page(entry.get("printed_page")),)
+            if p_int is not None
+        ]
+        if len(numeric_entries) > 40:
+            step_b = len(numeric_entries) / 40.0
+            numeric_entries = [numeric_entries[int(i * step_b)] for i in range(40)]
+        implied_counts: Counter[int] = Counter()
+        for entry, p_int in numeric_entries:
+            q_info = _prepare_entry_query(entry)
+            best_ts = 0.0
+            best_ps: list[int] = []
+            for p in range(lo_page, hi_page + 1):
+                if p in toc_pages:
+                    continue
+                ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+                if prom and ts >= 0.78:
+                    if ts > best_ts + 0.02:
+                        best_ts = ts
+                        best_ps = [p]
+                    elif abs(ts - best_ts) <= 0.02:
+                        best_ps.append(p)
+            if len(best_ps) == 1:
+                off_cand = best_ps[0] - p_int
+                implied_counts[off_cand] += 1
+                if implied_counts[off_cand] >= 5:
+                    break
+        if implied_counts:
+            top_off, top_cnt = implied_counts.most_common(1)[0]
+            if top_cnt >= 2:
+                eff_offset_model = dict(offset_model)
+                eff_offset_model["global_offset"] = top_off
+
     # Pre-score candidate pages per entry
     candidates_per_entry: list[list[dict[str, Any]]] = []
     for entry in entries:
@@ -330,7 +370,7 @@ def _align_entries_dp(
         expected_p: int | None = None
         is_anchored = False
         if printed_int is not None:
-            expected_p, is_anchored = _predict_pdf_page_from_offset(printed_int, offset_model, total_pages)
+            expected_p, is_anchored = _predict_pdf_page_from_offset(printed_int, eff_offset_model, total_pages)
             if expected_p is not None and not (lo_page <= expected_p <= hi_page):
                 expected_p = None
 
@@ -374,7 +414,7 @@ def _align_entries_dp(
 
         # Safeguard: if global_offset predicts a different page than a local anchor, also score & include it
         global_cand: int | None = None
-        g_off_val = offset_model.get("global_offset")
+        g_off_val = eff_offset_model.get("global_offset")
         if printed_int is not None and g_off_val is not None:
             cand_g = printed_int + int(g_off_val)
             if cand_g != expected_p and lo_page <= cand_g <= hi_page and cand_g not in toc_pages:
@@ -462,8 +502,6 @@ def _align_entries_dp(
     for i in range(1, m):
         cur_cands = candidates_per_entry[i]
         prev_cands = candidates_per_entry[i - 1]
-        cur_dp = [-1e9] * len(cur_cands)
-        cur_back = [-1] * len(cur_cands)
         p_prev_printed = printed_ints[i - 1]
         p_cur_printed = printed_ints[i]
         expected_delta = (
@@ -471,6 +509,38 @@ def _align_entries_dp(
             if (p_prev_printed is not None and p_cur_printed is not None and p_cur_printed > p_prev_printed)
             else None
         )
+
+        # Guarantee at least one strictly forward candidate (> min_prev_p) when pruned title hits all sit
+        # at/before the preceding entry's pages, preventing backward-jumping DP alignments.
+        min_prev_p = min(c["pdf_page"] for c in prev_cands) if prev_cands else lo_page
+        max_avail_for_i = max(min_prev_p + 1, hi_page - (m - 1 - i))
+        if cur_cands and all(c["pdf_page"] <= min_prev_p for c in cur_cands) and min_prev_p < hi_page:
+            best_prev_idx = max(range(len(prev_cands)), key=lambda idx_: dp[i - 1][idx_])
+            anchor_prev_p = prev_cands[best_prev_idx]["pdf_page"]
+            fallback_p = (
+                anchor_prev_p + expected_delta
+                if expected_delta is not None
+                else anchor_prev_p + max(1, (hi_page - anchor_prev_p) // max(1, m - i))
+            )
+            fallback_p = max(min_prev_p + 1, min(max_avail_for_i, hi_page, fallback_p))
+            if fallback_p in toc_pages and fallback_p < hi_page:
+                fallback_p += 1
+            cur_cands.append(
+                {
+                    "pdf_page": fallback_p,
+                    "unary": -3.0,
+                    "title_score": 0.0,
+                    "prominent_title": False,
+                    "off_diff": None,
+                    "is_anchored": False,
+                    "exact_hf_num": False,
+                    "label_hit": False,
+                    "expected_p": None,
+                }
+            )
+
+        cur_dp = [-1e9] * len(cur_cands)
+        cur_back = [-1] * len(cur_cands)
 
         for cj_idx, cj in enumerate(cur_cands):
             pj = cj["pdf_page"]
@@ -498,10 +568,10 @@ def _align_entries_dp(
                 if val > best_val:
                     best_val = val
                     best_pi = pi_idx
-            # If no strictly increasing predecessor existed in pruned window, allow soft continuation
+            # Only allow non-monotonic fallback if NO forward transition existed anywhere in cur_cands
             if best_pi == -1 and prev_cands:
                 best_pi = max(range(len(prev_cands)), key=lambda idx_: dp[i - 1][idx_])
-                best_val = dp[i - 1][best_pi] + cj["unary"] - 8.0
+                best_val = dp[i - 1][best_pi] + cj["unary"] - 25.0
             cur_dp[cj_idx] = best_val
             cur_back[cj_idx] = best_pi
         dp.append(cur_dp)

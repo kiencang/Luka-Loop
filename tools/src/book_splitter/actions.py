@@ -44,6 +44,7 @@ from .features import (
 from .planner import _build_split_plan, _validate_and_normalize_parts
 from .toc import (
     _choose_primary_level,
+    _detect_garbled_toc_adjacent_pages,
     _detect_printed_toc_pages,
     _extract_bounded_pages_text,
     _extract_primary_and_subs,
@@ -199,6 +200,7 @@ def inspect_book(
         # Tier 1: Auto-locate printed Table of Contents in first 60 pages
         detected_toc_pages = _detect_printed_toc_pages(doc)
         if detected_toc_pages:
+            garbled_adj = _detect_garbled_toc_adjacent_pages(doc, detected_toc_pages)
             pages_text, truncated = _extract_bounded_pages_text(
                 doc, detected_toc_pages, max_pages=MAX_TOC_PAGES_OUT, max_bytes=MAX_TOC_BYTES_OUT
             )
@@ -213,6 +215,8 @@ def inspect_book(
                 "toc_pages_truncated": truncated,
                 "toc_pages_text": pages_text,
             }
+            if garbled_adj:
+                payload["garbled_toc_adjacent_pages"] = garbled_adj
             print(
                 f"Inspected book (Tier 1 printed TOC) -> {target_pdf.name} "
                 f"({total_pages} pages, TOC pages {payload['toc_pages'][0]}-{payload['toc_pages'][-1]})"
@@ -280,10 +284,10 @@ def resolve_split(
 
     if not raw_entries:
         raise ValueError("ResolveSplit spec JSON contains no TOC entries.")
-    if len(raw_entries) > constants.MAX_RAW_TOC_FLOOR:
+    if len(raw_entries) > constants.MAX_RESOLVE_ENTRIES:
         raise ValueError(
             f"ResolveSplit spec JSON has {len(raw_entries)} entries, exceeding safety limit of "
-            f"{constants.MAX_RAW_TOC_FLOOR}."
+            f"{constants.MAX_RESOLVE_ENTRIES}."
         )
 
     entries: list[dict[str, Any]] = []

@@ -8,29 +8,38 @@ from typing import Any
 
 from . import constants
 from .constants import (
+    _AUX_BOOKMARK_CONTAINER_RE,
     _BACK_MATTER_INDEX_SUFFIX_RE,
     _BACK_MATTER_RE,
     _BARE_APPENDIX_TITLE_RE,
+    _BARE_SPLIT_CHAPTER_LABEL_RE,
     _BARE_WRAPPER_BACK_RE,
     _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
+    _FILENAME_BOOKMARK_RE,
     _FRONT_MATTER_RE,
+    _LEADING_BULLET_RE,
     _LONG_DOT_LEADER_RE,
+    _MONTH_YEAR_TAIL_RE,
     _NON_TOC_LIST_RE,
     _PART_LABEL_RE,
+    _SECTION_LABEL_RE,
     _STOPWORDS,
     _TOC_DOTTED_RE,
     _TOC_HEADING_RE,
     _TOC_LINE_TRAILING_PAGE_RE,
     _TOC_PAGE_TOKEN_RE,
     _TOC_PROSE_MENTION_RE,
+    _TOC_STOP_PROSE_HEAD_RE,
     _WEAK_TOC_HEAD_END_RE,
+    _WORD_INTERNAL_BOOKMARK_RE,
     MAX_TOC_BYTES_OUT,
     MAX_TOC_PAGES_OUT,
     TOC_SCAN_WINDOW,
     _avg_entry_page_gap,
     _clean_bookmark_title,
     _entry_numeric_page,
+    _normalize_pua_digits,
     _normalize_text,
     _parse_bare_roman_part,
 )
@@ -47,6 +56,11 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
     if not lvl2:
         return min_lvl
 
+    # Case 0: Single root book-title wrapper (e.g. L1="Moby Dick" or "War and Peace" wrapping all L2 chapters)
+    # ALWAYS descend to level 2 regardless of average chapter length.
+    if len(lvl1) == 1 and len(lvl2) >= 2:
+        return min_lvl + 1
+
     non_fb_lvl1 = [
         e
         for e in lvl1
@@ -54,24 +68,43 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
         and not _BACK_MATTER_RE.match((e.get("title") or "").strip())
     ]
 
-    # Case 1: Explicit Part / Section / Book wrappers (e.g. "Part I", "Phần 1"),
-    # or unlabeled <=3 top-level wrappers whose level-2 children have chapter-sized spans (>= 8p avg)
+    # Case 1: Explicit Part / Book / Section wrappers (e.g. "Part I", "Phần 1"),
+    # or <=2 non-front/back top-level wrappers whose level-2 children have chapter-sized spans (>= 8p avg).
+    # For "Section N" top-level wrappers (like FJC Benchbook's Section 1..7 wrapping 2-4p 1.01 checklists),
+    # require chapter-sized avg_lvl2 >= 8.0 AND non-decimal child titles before promoting.
     part_like = sum(1 for e in lvl1 if _PART_LABEL_RE.match((e.get("title") or "").strip()))
+    section_like = sum(1 for e in lvl1 if _SECTION_LABEL_RE.match((e.get("title") or "").strip()))
     if (
         len(non_fb_lvl1) <= 12
-        and len(lvl1) <= 20
+        and len(lvl1) <= 25
         and len(lvl2) >= max(4, part_like * 2)
         and part_like >= max(2, len(non_fb_lvl1) // 2)
     ):
-        return min_lvl + 1
+        if section_like > 0 and (part_like - section_like) == 0:
+            avg_sec_lvl2 = _avg_entry_page_gap(lvl2)
+            dec_sub_cnt = sum(
+                1 for e in lvl2 if re.match(r"^\d+\.\d+\b", (e.get("title") or "").strip())
+            )
+            if avg_sec_lvl2 is not None and avg_sec_lvl2 >= 8.0 and dec_sub_cnt < max(2, len(lvl2) // 2):
+                return min_lvl + 1
+        else:
+            return min_lvl + 1
     if len(lvl1) <= 3 and len(lvl2) >= 6:
         avg_lvl2 = _avg_entry_page_gap(lvl2)
         if avg_lvl2 is not None and avg_lvl2 >= 8.0:
             return min_lvl + 1
+    if len(non_fb_lvl1) == 1 and len(lvl2) >= 4:
+        # Single non-front/back container (e.g. World Bank L1="Overview" wrapping numbered L2 chapters 1, 2, 3)
+        numbered_l2 = sum(
+            1 for e in lvl2 if re.match(r"^(?:(?:chapter|ch\.?)\s+)?\d+(?:[.:]|\s+)\S", (e.get("title") or "").strip(), re.IGNORECASE)
+        )
+        avg_lvl2 = _avg_entry_page_gap(lvl2)
+        if numbered_l2 >= 2 and avg_lvl2 is not None and avg_lvl2 >= 8.0:
+            return min_lvl + 1
 
     # Case 2: Strict 3-condition structural check for LaTeX-style bare Roman Parts ("I ...", "II ...")
     #   (a) >= 2 entries in lvl1 form an ordered Roman sequence starting at I (1 -> 2 -> ...)
-    #   (b) compact top level (<= 8 non-front/back, <= 12 total) and >= 2x as many lvl2 chapters under them
+    #   (b) compact body top level (<= 8 non-front/back, <= 25 total incl. front/back) and >= 2x lvl2 chapters
     #   (c) average page span per lvl2 chapter under those Roman Parts >= 8.0 pages
     roman_vals: list[int] = []
     for e in lvl1:
@@ -87,7 +120,7 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
     if (
         roman_seq_len >= 2
         and len(non_fb_lvl1) <= 8
-        and len(lvl1) <= 12
+        and len(lvl1) <= 25
         and roman_seq_len >= max(2, len(non_fb_lvl1) // 2)
     ):
         roman_lvl2: list[dict[str, Any]] = []
@@ -139,13 +172,14 @@ def _extract_primary_and_subs(
                 sub_item = dict(e)
                 sub_item["sub_depth"] = 2
                 subs.append(sub_item)
-        return _demote_repeated_chapter_end_sections(primaries, subs)
+        return _demote_repeated_chapter_end_sections(_merge_split_chapter_bookmarks(primaries), subs)
 
     parent_lvl = primary_lvl - 1
     primaries: list[dict[str, Any]] = []
     subs: list[dict[str, Any]] = []
 
     parent_titles = [str(e.get("title") or "").strip() for e in entries if int(e.get("level", 1)) == parent_lvl]
+    is_single_root_wrapper = len(parent_titles) == 1
     has_labeled_parts = any(
         _PART_LABEL_RE.match(t) or (_parse_bare_roman_part(t) is not None) for t in parent_titles
     )
@@ -187,7 +221,9 @@ def _extract_primary_and_subs(
         is_fb = bool(_FRONT_MATTER_RE.match(p_title) or _BACK_MATTER_RE.match(p_title))
         is_labeled_part = bool(_PART_LABEL_RE.match(p_title) or (_parse_bare_roman_part(p_title) is not None))
 
-        if has_labeled_parts:
+        if is_single_root_wrapper:
+            unwrap_parent = bool(direct)
+        elif has_labeled_parts:
             # In mixed-level trees (e.g. Chapter 1 "Introduction" at L1 before "Part I"),
             # ONLY unwrap genuine Part wrappers; keep standalone L1 chapters intact and route their L2 children to subs.
             unwrap_parent = bool(direct and is_labeled_part and not is_fb)
@@ -205,11 +241,14 @@ def _extract_primary_and_subs(
             )
 
         if unwrap_parent:
-            # Parent is a Part wrapper: emit it as a Part divider so 0-2p dividers absorb cleanly
-            # into the first chapter while >2p Part intros remain preserved.
-            p_div = dict(parent)
-            p_div["is_part_divider"] = True
-            primaries.append(p_div)
+            # For a single root book-title wrapper (e.g. L1="War and Peace" / "Moby Dick" at p.1),
+            # drop the root title node so pages before its first child cleanly form `00_front_matter`.
+            # For real Part dividers (Part I, Part II, Overview...), emit as a Part divider so 0-2p dividers
+            # absorb cleanly into the first chapter while >2p Part intros remain preserved.
+            if not is_single_root_wrapper:
+                p_div = dict(parent)
+                p_div["is_part_divider"] = True
+                primaries.append(p_div)
             cur_d: dict[str, Any] | None = None
             for d in desc:
                 dlvl = int(d.get("level", 1))
@@ -248,7 +287,45 @@ def _extract_primary_and_subs(
                 g_sub["sub_depth"] = 2
                 subs.append(g_sub)
 
-    return _demote_repeated_chapter_end_sections(primaries, subs)
+    return _demote_repeated_chapter_end_sections(_merge_split_chapter_bookmarks(primaries), subs)
+
+
+def _merge_split_chapter_bookmarks(primaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Combine consecutive same-page `(Chapter N, Title)` bookmarks (e.g. Saylor/Flat World) into `Chapter N: Title`."""
+    if len(primaries) < 2:
+        return primaries
+    merged: list[dict[str, Any]] = []
+    idx = 0
+    while idx < len(primaries):
+        cur = primaries[idx]
+        if idx + 1 < len(primaries):
+            nxt = primaries[idx + 1]
+            cur_p = _entry_numeric_page(cur)
+            nxt_p = _entry_numeric_page(nxt)
+            cur_t = str(cur.get("title") or "").strip()
+            nxt_t = str(nxt.get("title") or "").strip()
+            if (
+                cur_p is not None
+                and cur_p == nxt_p
+                and not cur.get("is_part_divider")
+                and not nxt.get("is_part_divider")
+                and _BARE_SPLIT_CHAPTER_LABEL_RE.match(cur_t)
+                and nxt_t
+                and not _BARE_SPLIT_CHAPTER_LABEL_RE.match(nxt_t)
+                and not _FRONT_MATTER_RE.match(nxt_t)
+                and not _BACK_MATTER_RE.match(nxt_t)
+            ):
+                comb = dict(cur)
+                comb["title"] = f"{cur_t.rstrip('.: ')}: {nxt_t}"
+                comb["_has_own_children"] = bool(cur.get("_has_own_children") or nxt.get("_has_own_children"))
+                if comb.get("_first_child_page") is None:
+                    comb["_first_child_page"] = nxt.get("_first_child_page")
+                merged.append(comb)
+                idx += 2
+                continue
+        merged.append(cur)
+        idx += 1
+    return merged
 
 
 def _demote_repeated_chapter_end_sections(
@@ -508,7 +585,7 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
         return False, [], 1
 
     prune_deep = len(raw_toc) > constants.RAW_TOC_PRUNE_THRESHOLD
-    cleaned: list[dict[str, Any]] = []
+    raw_cleaned: list[dict[str, Any]] = []
     for item in raw_toc:
         if len(item) < 3:
             continue
@@ -519,7 +596,42 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
         page = int(item[2])
         if not title or page < 1 or page > total_pages:
             continue
-        cleaned.append({"level": lvl, "title": title, "pdf_page": page})
+        raw_cleaned.append({"level": lvl, "title": title, "pdf_page": page})
+
+    raw_valid_count = len(raw_cleaned)
+    if raw_valid_count < 2:
+        return False, [], 1
+
+    # Strip Microsoft Word internal hidden anchors (_Hlk..., _Ref..., _Toc..., _GoBack),
+    # Adobe Acrobat "Combine Files" filename bookmarks (*.pdf, Cover-Front, blank-page, Interior-Screen),
+    # and auxiliary catalog bookmark containers (BOXES, FIGURES, TABLES, MAPS...) along with their child subtrees.
+    cleaned: list[dict[str, Any]] = []
+    word_junk_count = 0
+    file_junk_count = 0
+    idx_rc = 0
+    n_rc = len(raw_cleaned)
+    while idx_rc < n_rc:
+        entry = raw_cleaned[idx_rc]
+        t_clean = entry["title"]
+        lvl = entry["level"]
+        if _WORD_INTERNAL_BOOKMARK_RE.match(t_clean):
+            word_junk_count += 1
+            idx_rc += 1
+            continue
+        if _FILENAME_BOOKMARK_RE.match(t_clean):
+            file_junk_count += 1
+            idx_rc += 1
+            continue
+        has_child = (idx_rc + 1 < n_rc) and (raw_cleaned[idx_rc + 1]["level"] > lvl)
+        if _AUX_BOOKMARK_CONTAINER_RE.match(t_clean) and (has_child or t_clean.lower().startswith("list of ")):
+            # Skip container AND its entire child subtree (prevents World Bank BOXES/FIGURES/TABLES from
+            # breaking monotonicity or slicing real chapters in half).
+            idx_rc += 1
+            while idx_rc < n_rc and raw_cleaned[idx_rc]["level"] > lvl:
+                idx_rc += 1
+            continue
+        cleaned.append(entry)
+        idx_rc += 1
 
     if len(cleaned) < 2:
         return False, [], 1
@@ -530,9 +642,10 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
 
     # Check monotonicity across primary-level candidates
     primary_lvl = _choose_primary_level(cleaned, total_pages=total_pages)
-    primaries, _ = _extract_primary_and_subs(cleaned, primary_lvl)
+    primaries, subs = _extract_primary_and_subs(cleaned, primary_lvl)
     if len(primaries) < 2:
         primaries = cleaned
+        subs = []
         primary_lvl = min(e["level"] for e in cleaned)
 
     non_decreasing = sum(
@@ -544,6 +657,22 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
     max_p = max(e["pdf_page"] for e in primaries)
     if total_pages >= 20 and max_p < int(total_pages * 0.25):
         return False, [], 1
+
+    # Reject corrupted MS Word bookmark exports that contain heavy _Hlk/_Ref pollution
+    # (especially when combined with a large uncovered tail, e.g. UNDP HDR 2025) so Tier 1 reads printed TOC.
+    if word_junk_count >= 3 and (
+        (word_junk_count / float(raw_valid_count)) >= 0.15
+        or (total_pages >= 60 and max_p < int(total_pages * 0.70))
+    ):
+        return False, [], 1
+
+    # Reject sparse Acrobat-merge / wrapper-only outlines where <=3 entries with <3 subsections
+    # leave a single giant unsplit lump covering >85% of a >=80p book.
+    if total_pages >= 80 and len(primaries) <= 3 and len(subs) < 3:
+        sorted_ps = sorted({int(e["pdf_page"]) for e in primaries})
+        spans = [b - a for a, b in zip(sorted_ps, sorted_ps[1:])] + [total_pages - sorted_ps[-1] + 1]
+        if max(spans, default=0) > int(total_pages * 0.85):
+            return False, [], 1
 
     # Keep primary_lvl, wrapping Part level above, plus subsection levels L+1 (priority 1a) and L+2 (priority 1b fallback)
     keep_levels = {primary_lvl, primary_lvl + 1, primary_lvl + 2}
@@ -612,12 +741,13 @@ def _group_frags_into_visual_rows(
                 trailing_page = last_txt
                 is_right_aligned_page = True
 
-        if not trailing_page:
+        if not trailing_page and len(row_text) <= 500:
             m = _TOC_LINE_TRAILING_PAGE_RE.match(row_text)
             if m:
                 head_s = m.group("head").strip()
                 pg_s = m.group("page").strip()
-                if has_dots or (not _WEAK_TOC_HEAD_END_RE.search(head_s)):
+                is_month_year = (not has_dots) and bool(_MONTH_YEAR_TAIL_RE.search(row_text))
+                if not is_month_year and (has_dots or (not _WEAK_TOC_HEAD_END_RE.search(head_s))):
                     trailing_page = pg_s
                     if has_dots or "   " in row_text:
                         is_right_aligned_page = True
@@ -655,7 +785,7 @@ def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
             max_size = 0.0
             char_count = 0
             for sp in spans:
-                t = sp.get("text", "")
+                t = _normalize_pua_digits(sp.get("text", ""))
                 if not t:
                     continue
                 pieces.append(t)
@@ -747,22 +877,27 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
     top_rows = [r for r in rows[:6] if r["y0_norm"] <= 0.28]
     has_heading = any(
         len(r["text"]) <= 65
-        and _TOC_HEADING_RE.search(r["text"])
+        and _TOC_HEADING_RE.search(_LEADING_BULLET_RE.sub("", r["text"]))
         and not _TOC_PROSE_MENTION_RE.search(r["text"])
-        and not _NON_TOC_LIST_RE.search(r["text"])
+        and not _NON_TOC_LIST_RE.search(_LEADING_BULLET_RE.sub("", r["text"]))
         for r in top_rows
     )
 
-    # Penalize List of Figures / Tables / Errata / Revision History ONLY when it is the page heading
+    # Penalize List of Figures / Tables / Illustrations / Errata / Revision History ONLY when it is the page heading
     # (within top 5 rows y <= 0.25 so running headers + rule lines do not hide it, no trailing page,
     # and no Contents heading above it) — never penalize a Contents entry pointing to "List of figures ... xi".
     is_non_toc_list = False
+    has_stop_prose_head = False
     if not has_heading:
         top_non_toc = [r for r in rows[:5] if r["y0_norm"] <= 0.25]
         for r in top_non_toc:
-            if len(r["text"]) <= 65 and _NON_TOC_LIST_RE.search(r["text"]) and not r["trailing_page"]:
-                is_non_toc_list = True
-                break
+            stripped_h = _LEADING_BULLET_RE.sub("", r["text"]).strip()
+            if len(stripped_h) <= 65 and not r["trailing_page"]:
+                if _NON_TOC_LIST_RE.search(stripped_h):
+                    is_non_toc_list = True
+                    break
+                if _TOC_STOP_PROSE_HEAD_RE.match(stripped_h):
+                    has_stop_prose_head = True
 
     right_toc_lines = 0
     weak_toc_lines = 0
@@ -800,8 +935,17 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
             score -= 4.0
     if is_non_toc_list:
         score = min(score - 25.0, -5.0)
+    if (
+        has_stop_prose_head
+        and long_prose_lines >= 4
+        and dotted_lines < 3
+        and (right_toc_lines < 3 or long_prose_lines >= toc_lines * 2)
+    ):
+        score = min(score - 15.0, -3.0)
     if long_prose_lines >= 6 and right_toc_lines < 3:
         score -= 6.0
+    elif long_prose_lines >= 12 and long_prose_lines >= toc_lines * 3 and dotted_lines < 3 and not has_heading:
+        score -= 8.0
     return score, toc_lines, has_heading, trailing_ints
 
 
@@ -831,7 +975,7 @@ def _score_toc_page(text: str) -> tuple[float, int, bool]:
     long_prose_lines = 0
 
     for ln in lines:
-        m = _TOC_LINE_TRAILING_PAGE_RE.match(ln)
+        m = _TOC_LINE_TRAILING_PAGE_RE.match(ln) if len(ln) <= 500 else None
         if m:
             head_s = m.group("head").strip()
             has_dots = bool(_TOC_DOTTED_RE.search(ln))
@@ -892,8 +1036,19 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
         gaps = 0
         while cur <= limit and len(run) < MAX_TOC_PAGES_OUT:
             _, c_sc, c_lines, c_head, c_ints = by_page[cur]
-            # Stop if we hit List of Figures / List of Tables / Errata
+            # Stop if we hit List of Figures / List of Tables / Illustrations / Preface prose / Errata
             if c_sc < 0:
+                break
+            # Stop if trailing page numbers reset sharply backward (e.g. end of book TOC -> Chapter 1 mini-TOC
+            # starting back at page 1-15, or unheaded List of Figures resetting from p.366 back to p.16).
+            if (
+                last_max_int is not None
+                and last_max_int >= 40
+                and c_ints
+                and c_ints[0] <= 15
+                and c_ints[0] < (last_max_int - 25)
+                and not c_head
+            ):
                 break
             continues_nums = bool(
                 last_max_int is not None
@@ -930,6 +1085,38 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
     return best_run[:MAX_TOC_PAGES_OUT]
 
 
+def _detect_garbled_toc_adjacent_pages(doc: Any, toc_pages: list[int]) -> list[int]:
+    """Detect pages immediately adjacent to detected TOC pages whose text has broken ToUnicode CMap encoding.
+
+    Flags pages with >=40 non-whitespace characters where >=30% are ASCII control bytes (0x01..0x1f excluding
+    tab/LF/CR) or Unicode replacement chars (`\\ufffd`), signaling that the AI Agent should inspect them visually.
+    """
+    if not toc_pages:
+        return []
+    total = len(doc)
+    first_p = min(toc_pages)
+    last_p = max(toc_pages)
+    candidates = [p for p in range(max(1, first_p - 3), first_p)] + [p for p in range(last_p + 1, min(total, last_p + 2) + 1)]
+    toc_set = set(toc_pages)
+    garbled: list[int] = []
+    for p in candidates:
+        if p in toc_set or p < 1 or p > total:
+            continue
+        raw = doc[p - 1].get_text("text") or ""
+        # Ignore InDesign `\ufffd` dot-leader runs when the page already contains substantial readable English words
+        # (e.g. List of Figures using `\ufffd` leaders), while still catching true broken ToUnicode CMap pages.
+        check_text = raw
+        if "\ufffd" in raw and len(re.findall(r"[A-Za-zÀ-ỹ]{3,}", raw)) >= 15:
+            check_text = re.sub(r"\ufffd{6,}", "", raw)
+        non_ws = [ch for ch in check_text if ch not in (" ", "\t", "\n", "\r", "\u00a0")]
+        if len(non_ws) < 40:
+            continue
+        bad = sum(1 for ch in non_ws if (ord(ch) < 0x20) or ch == "\ufffd")
+        if (bad / float(len(non_ws))) >= 0.30:
+            garbled.append(p)
+    return garbled
+
+
 def _extract_bounded_pages_text(
     doc: Any,
     pages_1based: list[int],
@@ -946,11 +1133,18 @@ def _extract_bounded_pages_text(
             continue
         rows = _extract_visual_rows(doc[p - 1])
         if rows:
-            # Collapse long dotted leaders ("......." / ". . . .") to save ~40-50% TOC tokens cleanly
-            text = "\n".join(_LONG_DOT_LEADER_RE.sub("   ", r["text"]).strip() for r in rows if r["text"])
+            # Collapse long dotted leaders ("......." / ". . . .") linearly to save ~40-50% TOC tokens cleanly
+            text = "\n".join(
+                re.sub(r"[ \t]{3,}", "   ", _LONG_DOT_LEADER_RE.sub("   ", r["text"])).strip()
+                for r in rows
+                if r["text"]
+            )
         else:
             raw_txt = doc[p - 1].get_text("text") or ""
-            cleaned_lines = [_LONG_DOT_LEADER_RE.sub("   ", _clean_bookmark_title(ln)).strip() for ln in raw_txt.splitlines()]
+            cleaned_lines = [
+                re.sub(r"[ \t]{3,}", "   ", _LONG_DOT_LEADER_RE.sub("   ", _clean_bookmark_title(ln))).strip()
+                for ln in raw_txt.splitlines()
+            ]
             text = "\n".join(ln for ln in cleaned_lines if ln)
         encoded = text.encode("utf-8")
         if total_bytes + len(encoded) > max_bytes:

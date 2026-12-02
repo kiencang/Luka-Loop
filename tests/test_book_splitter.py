@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import time
@@ -704,9 +705,9 @@ class TestBookSplitter(unittest.TestCase):
         doc = pymupdf.open()
         toc = []
         for idx_e in range(1, 131):
-            start_p = (idx_e - 1) * 3 + 1
+            start_p = (idx_e - 1) * 5 + 1
             toc.append([1, f"Entry {idx_e}", start_p])
-            for off in range(3):
+            for off in range(5):
                 p_num = start_p + off
                 _add_text_page(doc, heading=f"Entry {idx_e}" if off == 0 else "", footer=str(p_num))
         doc.set_toc(toc)
@@ -882,13 +883,13 @@ class TestBookSplitter(unittest.TestCase):
         # Negative guard 1: NEVER swallow Chapter 1 even if a front-matter-like title appears after it
         ch1_first = [
             {"title": "My Book Title", "pdf_page": 1},
-            {"title": "Chapter 1: Core Theory", "pdf_page": 4},
+            {"title": "Chapter 1: Core Theory", "pdf_page": 6},
             {"title": "About the Author", "pdf_page": 20},
-            {"title": "Chapter 2: Practice", "pdf_page": 24},
+            {"title": "Chapter 2: Practice", "pdf_page": 26},
         ]
         plan_neg1 = bs._build_split_plan(150, ch1_first, [])
-        self.assertEqual((plan_neg1[0]["start_page"], plan_neg1[0]["end_page"]), (1, 3))
-        self.assertEqual(plan_neg1[1]["start_page"], 4)
+        self.assertEqual((plan_neg1[0]["start_page"], plan_neg1[0]["end_page"]), (1, 5))
+        self.assertEqual(plan_neg1[1]["start_page"], 6)
         self.assertIn("chapter_1", plan_neg1[1]["name"])
 
         # Negative guard 2: NEVER swallow a chapter-sized (>=12p) Prologue sitting before a later Preface
@@ -1039,11 +1040,11 @@ class TestBookSplitter(unittest.TestCase):
             {"title": "INTRODUCTION", "pdf_page": 18},
             {"title": "Database Index", "pdf_page": 30},  # mid-book (<65%) -> must remain chapter!
             {"title": "Chapter 7: B-Tree Index", "pdf_page": 70},  # numbered -> must remain chapter!
-            {"title": "8. Consumer Price Index", "pdf_page": 80},  # numbered -> must remain chapter!
-            {"title": "Acronyms", "pdf_page": 88},
-            {"title": "Command and Function Index", "pdf_page": 91},
-            {"title": "Python Module Index", "pdf_page": 95},
-            {"title": "Image Credits", "pdf_page": 98},
+            {"title": "8. Consumer Price Index", "pdf_page": 75},  # numbered -> must remain chapter!
+            {"title": "Acronyms", "pdf_page": 80},
+            {"title": "Command and Function Index", "pdf_page": 85},
+            {"title": "Python Module Index", "pdf_page": 90},
+            {"title": "Image Credits", "pdf_page": 95},
         ]
         plan = bs._build_split_plan(100, entries, [])
         self.assertEqual(plan[0]["name"], "00_front_matter")
@@ -1680,6 +1681,428 @@ class TestBookSplitter(unittest.TestCase):
         )
         self.assertEqual(len(short_book), 3)
         self.assertEqual(short_book[0]["pages"], 2)
+
+        #    (c) Default minimum is 5 pages: 4p chapter merges while 5p chapter stays standalone
+        plan_5p = bs._build_split_plan(
+            60,
+            [
+                {"title": "Chapter 1 Main", "pdf_page": 1},
+                {"title": "Chapter 2 Four Pages", "pdf_page": 21},  # 4p -> merges backward
+                {"title": "Chapter 3 Five Pages", "pdf_page": 25},  # 5p -> stays standalone!
+                {"title": "Chapter 4 Final", "pdf_page": 30},
+            ],
+            [],
+        )
+        self.assertEqual(len(plan_5p), 3)
+        self.assertEqual((plan_5p[0]["start_page"], plan_5p[0]["end_page"]), (1, 24))
+        self.assertEqual((plan_5p[1]["start_page"], plan_5p[1]["end_page"]), (25, 29))
+        self.assertEqual((plan_5p[2]["start_page"], plan_5p[2]["end_page"]), (30, 60))
+
+    def test_word_internal_and_acrobat_filename_bookmarks_rejected_to_tier1(self) -> None:
+        # 1. Heavy MS Word _Hlk/_Ref pollution + missing tail (UNDP HDR pattern) -> rejected
+        word_toc = [
+            [1, "_Hlk158371968", 95],
+            [1, "_Hlk191554727", 151],
+            [1, "_Ref190158901", 191],
+            [1, "_Hlk193964962", 232],
+            [1, "Section A", 26],
+            [1, "Section B", 80],
+            [1, "Section C", 140],
+            [1, "Section D", 190],
+        ]
+        ok_w, _, _ = bs.toc._validate_embedded_toc(word_toc, 324)
+        self.assertFalse(ok_w)
+
+        # 2. Acrobat Combine-Files production filenames (Open Humanities pattern) -> rejected
+        acro_toc = [
+            [1, "Book_Cover-Front.pdf", 1],
+            [1, "6x9_blank-page_pdfx1-complient", 2],
+            [1, "Book_Interior-Screen", 3],
+            [1, "Book_Cover-Back", 181],
+        ]
+        ok_a, _, _ = bs.toc._validate_embedded_toc(acro_toc, 181)
+        self.assertFalse(ok_a)
+
+    def test_auxiliary_boxes_figures_tables_subtrees_stripped_cleanly(self) -> None:
+        # World Bank pattern: real chapters + trailing out-of-order BOXES/FIGURES/TABLES subtrees
+        wb_toc = [
+            [1, "Cover", 1],
+            [1, "Contents", 6],
+            [1, "Overview", 20],
+            [1, "1. State of Equality", 55],
+            [1, "2. Endowments", 83],
+            [1, "3. Opportunity", 125],
+            [1, "Bibliography", 196],
+            [1, "FIGURES", 23],
+            [2, "Figure 1.1", 23],
+            [1, "BOXES", 59],
+            [2, "Box 1.1", 59],
+            [1, "TABLES", 91],
+            [2, "Table 2.1", 91],
+        ]
+        ok, cleaned, pri = bs.toc._validate_embedded_toc(wb_toc, 224)
+        self.assertTrue(ok)
+        self.assertEqual(pri, 1)
+        titles = [e["title"] for e in cleaned]
+        self.assertNotIn("FIGURES", titles)
+        self.assertNotIn("BOXES", titles)
+        self.assertNotIn("TABLES", titles)
+        self.assertNotIn("Box 1.1", titles)
+        self.assertIn("1. State of Equality", titles)
+        self.assertIn("Bibliography", titles)
+
+    def test_single_root_wrapper_section_roman_promotion_and_split_bookmarks(self) -> None:
+        # 1. Single root book wrapper (Moby-Dick pattern: avg_lvl2 < 8p) MUST descend & drop root wrapper
+        root_entries = [{"level": 1, "title": "Moby Dick", "pdf_page": 1}] + [
+            {"level": 2, "title": f"Chapter {i}", "pdf_page": 3 + (i - 1) * 6} for i in range(1, 25)
+        ]
+        self.assertEqual(bs._choose_primary_level(root_entries, total_pages=160), 2)
+        prims, _ = bs._extract_primary_and_subs(root_entries, 2)
+        self.assertEqual(prims[0]["title"], "Chapter 1")
+        plan = bs._build_split_plan(160, prims, [])
+        self.assertEqual((plan[0]["name"], plan[0]["start_page"], plan[0]["end_page"]), ("00_front_matter", 1, 2))
+        self.assertEqual(plan[1]["start_page"], 3)
+
+        # 2. Section 1..5 wrapping short 1.01..5.04 checklists (FJC Benchbook pattern) stays level 1
+        fjc_entries = []
+        p_cur = 7
+        for s in range(1, 6):
+            fjc_entries.append({"level": 1, "title": f"Section {s}—Procedures", "pdf_page": p_cur})
+            for sub in range(1, 6):
+                fjc_entries.append({"level": 2, "title": f"{s}.{sub:02d} Checklist item", "pdf_page": p_cur})
+                p_cur += 4
+        self.assertEqual(bs._choose_primary_level(fjc_entries, total_pages=120), 1)
+
+        # 3. Bare Roman Parts I/II/III with >12 total lvl1 (due to front/back matter) still promotes to lvl2
+        cup_entries = [
+            {"level": 1, "title": t, "pdf_page": idx + 1}
+            for idx, t in enumerate(["Cover", "Half-title", "Title page", "Copyright", "Dedication", "Epigraph", "Contents", "Preface"])
+        ] + [
+            {"level": 1, "title": "1 Intro Essay", "pdf_page": 15},
+            {"level": 1, "title": "I First Part", "pdf_page": 23},
+            {"level": 2, "title": "2 Alpha", "pdf_page": 25},
+            {"level": 2, "title": "3 Beta", "pdf_page": 38},
+            {"level": 1, "title": "II Second Part", "pdf_page": 55},
+            {"level": 2, "title": "4 Gamma", "pdf_page": 57},
+            {"level": 2, "title": "5 Delta", "pdf_page": 72},
+            {"level": 1, "title": "III Third Part", "pdf_page": 90},
+            {"level": 2, "title": "6 Epsilon", "pdf_page": 92},
+            {"level": 2, "title": "7 Zeta", "pdf_page": 108},
+            {"level": 1, "title": "Acknowledgments", "pdf_page": 122},
+            {"level": 1, "title": "Further Reading", "pdf_page": 124},
+            {"level": 1, "title": "Index", "pdf_page": 126},
+        ]
+        self.assertEqual(bs._choose_primary_level(cup_entries, total_pages=130), 2)
+
+        # 4. Split-line same-page bookmarks ("Chapter 1" + "What Is Marketing?") merge titles cleanly
+        saylor_entries = [
+            {"level": 1, "title": "Chapter 1", "pdf_page": 3},
+            {"level": 1, "title": "What Is Marketing?", "pdf_page": 3},
+            {"level": 1, "title": "Chapter 2", "pdf_page": 29},
+            {"level": 1, "title": "Strategic Planning", "pdf_page": 29},
+        ]
+        sp_prims, _ = bs._extract_primary_and_subs(saylor_entries, 1)
+        self.assertEqual([e["title"] for e in sp_prims], ["Chapter 1: What Is Marketing?", "Chapter 2: Strategic Planning"])
+
+    def test_bare_ch1_front_guard_back_matter_vocabulary_and_epilogue_stays_chapter(self) -> None:
+        # 1. Bare "1 Overview..." at p.8 before Arabic PageLabel "1" at p.9 (FedReserve pattern) MUST NOT fold
+        fed_plan = bs._build_split_plan(
+            135,
+            [
+                {"title": "1 Overview of the Federal Reserve System", "pdf_page": 8},
+                {"title": "2 Key Entities", "pdf_page": 14},
+                {"title": "3 Monetary Policy", "pdf_page": 24},
+            ],
+            [],
+            page_label_hints={
+                "has_page_labels": True,
+                "has_non_arabic_prefix": True,
+                "arabic_start_pdf_page": 9,
+                "arabic_start_printed": 1,
+            },
+        )
+        self.assertEqual((fed_plan[0]["name"], fed_plan[0]["end_page"]), ("00_front_matter", 7))
+        self.assertEqual(fed_plan[1]["start_page"], 8)
+        self.assertIn("overview", fed_plan[1]["name"])
+
+        # 2. Front Photo Credits folds into front_matter; Epilogue/Afterword stay chapter;
+        #    Works Cited / Backcover / trailing Acknowledgments become back_matter
+        hum_plan = bs._build_split_plan(
+            200,
+            [
+                {"title": "Contents", "pdf_page": 4},
+                {"title": "PHOTO CREDITS", "pdf_page": 6},
+                {"title": "Preface", "pdf_page": 8},
+                {"title": "1 Main Story", "pdf_page": 14},
+                {"title": "2 Resolution", "pdf_page": 90},
+                {"title": "First Epilogue", "pdf_page": 150},
+                {"title": "Afterword", "pdf_page": 160},
+                {"title": "Works Cited", "pdf_page": 170},
+                {"title": "Acknowledgments", "pdf_page": 182},
+                {"title": "Index", "pdf_page": 188},
+                {"title": "Backcover", "pdf_page": 200},
+            ],
+            [],
+        )
+        by_role = {p["title"]: p["role"] for p in hum_plan}
+        self.assertEqual((hum_plan[0]["name"], hum_plan[0]["end_page"]), ("00_front_matter", 13))
+        self.assertEqual(by_role["First Epilogue"], "chapter")
+        self.assertEqual(by_role["Afterword"], "chapter")
+        self.assertEqual(by_role["Works Cited"], "back_matter")
+        self.assertEqual(by_role["Acknowledgments"], "back_matter")
+        # Backcover (1p) merged cleanly into Index (back_matter) instead of orphaned 1p chapter!
+        self.assertEqual(hum_plan[-1]["role"], "back_matter")
+        self.assertEqual(hum_plan[-1]["end_page"], 200)
+        self.assertIn("Backcover", hum_plan[-1].get("merged_titles", []))
+
+    def test_pua_digits_pua_pipe_letterspaced_headers_and_monotonic_dp(self) -> None:
+        # Use lightweight mock page objects carrying exact PyMuPDF dict spans so Adobe PUA codepoints
+        # (U+F643..U+F64C, U+F07C) are preserved verbatim regardless of installed host TTF fonts.
+        class _Rect:
+            width = 612.0
+            height = 792.0
+
+        class _MockPage:
+            rect = _Rect()
+
+            def __init__(self, hdr: str, body: str) -> None:
+                self._dict = {
+                    "blocks": [
+                        {
+                            "type": 0,
+                            "lines": [
+                                {"bbox": (50.0, 35.0, 560.0, 48.0), "spans": [{"text": hdr, "size": 9.5, "flags": 0, "font": "MinionPro", "bbox": (50.0, 35.0, 560.0, 48.0)}]},
+                                {"bbox": (50.0, 200.0, 560.0, 214.0), "spans": [{"text": body, "size": 10.5, "flags": 0, "font": "MinionPro", "bbox": (50.0, 200.0, 560.0, 214.0)}]},
+                            ],
+                        }
+                    ]
+                }
+
+            def get_text(self, mode: str = "dict") -> dict:
+                return self._dict
+
+        mock_doc: list[_MockPage] = []
+        for p in range(1, 31):
+            printed = p + 10
+            if p <= 10:
+                # Adobe PUA oldstyle digits U+F643..U+F64C (CUP / GPO FCIC pattern)
+                hdr = "".join(chr(0xF643 + int(ch)) for ch in str(printed))
+            elif p <= 20:
+                # PUA pipe separator (OECD ESG pattern: "22 \uf07c" / "\uf07c 23")
+                hdr = f"{printed} \uf07c" if p % 2 == 0 else f"\uf07c {printed}"
+            else:
+                # Letterspaced Small-Caps header (World Bank pattern: "3 1\u2003   G E N D E R")
+                hdr = f"{' '.join(str(printed))}\u2003   G E N D E R   R E P O R T"
+            mock_doc.append(_MockPage(hdr, f"Body prose line on page {p} for PUA and letterspaced header tests."))
+
+        feats, _ = bs.features._extract_book_page_features(mock_doc)
+        om = bs.alignment._build_offset_model(feats, {}, set())
+        self.assertEqual(om["global_offset"], -10)
+        self.assertEqual(om["supported_anchor_count"], 30)
+
+        # Zero-anchor DP must stay strictly monotonic (never jump backward like 85 -> 11)
+        syn_feats = []
+        for p in range(1, 51):
+            heads = []
+            if p == 8:
+                heads = [{"text": "Executive summary", "norm": "executive summary", "norm_ascii": "executive summary", "tokens_ascii": frozenset({"executive", "summary"}), "size": 15.0, "bold": True, "y0": 0.12}]
+            elif p == 13:
+                heads = [{"text": "Introduction", "norm": "introduction", "norm_ascii": "introduction", "tokens_ascii": frozenset({"introduction"}), "size": 15.0, "bold": True, "y0": 0.12}]
+            elif p == 45:
+                # Deliberate late decoy matching Ch 1 words
+                heads = [{"text": "Alpha Markets Review", "norm": "alpha markets review", "norm_ascii": "alpha markets review", "tokens_ascii": frozenset({"alpha", "markets", "review"}), "size": 14.0, "bold": True, "y0": 0.12}]
+            elif p == 10:
+                # Deliberate early decoy matching Ch 2 words
+                heads = [{"text": "Policy Way Forward", "norm": "policy way forward", "norm_ascii": "policy way forward", "tokens_ascii": frozenset({"policy", "way", "forward"}), "size": 14.0, "bold": True, "y0": 0.12}]
+            syn_feats.append({"pdf_page": p, "hf_nums": [], "hf_labels": set(), "headings": heads, "top_body_norm": "", "top_body_ascii": "", "max_font_pt": 15.0, "has_large_top_heading": bool(heads), "head_lines": [], "tail_lines": []})
+        aligned = bs.alignment._align_entries_dp(
+            [
+                {"label": "", "title": "Executive summary", "printed_page": 6, "level": 1},
+                {"label": "", "title": "Introduction", "printed_page": 11, "level": 1},
+                {"label": "1", "title": "Alpha Markets Review", "printed_page": 20, "level": 1},
+                {"label": "2", "title": "Policy Way Forward", "printed_page": 35, "level": 1},
+            ],
+            syn_feats,
+            10.0,
+            {"global_offset": None, "anchors": [], "offset_counts": {}, "offset_clusters": {}, "supported_anchor_count": 0},
+            set(),
+            {},
+            min_page=5,
+        )
+        pages_out = [int(a["pdf_page"]) for a in aligned]
+        self.assertEqual(pages_out, sorted(pages_out))
+        self.assertEqual(len(set(pages_out)), len(pages_out))
+
+    def test_indesign_ufffd_toc_leaders_trailing_stops_and_garbled_cmap_flag(self) -> None:
+        pdf = self.root / "input" / "indesign_ufffd_toc.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Cover")
+        # Page 2: Garbled ToUnicode CMap text right before TOC (Mises p.5 pattern)
+        pg_bad = doc.new_page(width=595, height=842)
+        pg_bad.insert_text((50, 90), "\x01\x04\x03\x06\x02\x05\x07" * 12, fontsize=10.0)
+        # Page 3: Bullet-prefixed Contents + U+FFFD dot leaders (UNESCO/WHO pattern)
+        pg_toc = doc.new_page(width=595, height=842)
+        pg_toc.insert_text((50, 75), "• Contents", fontsize=16.0, fontname="hebo")
+        rows = [
+            "Foreword\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd iv",
+            "Chapter 1. Global Trends\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd 1",
+            "Chapter 2. Health Equity\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd 45",
+            "Chapter 3. Education Systems\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd 95",
+            "Annex 1. Data Tables\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd 140",
+        ]
+        for idx, r in enumerate(rows):
+            pg_toc.insert_text((50, 120 + idx * 24), r, fontsize=10.5)
+        # Page 4: Standalone "FIGURES" list resetting to page 12 -> must NOT be pulled into toc_pages!
+        pg_fig = doc.new_page(width=595, height=842)
+        pg_fig.insert_text((50, 75), "FIGURES", fontsize=15.0, fontname="hebo")
+        for idx in range(5):
+            pg_fig.insert_text((50, 120 + idx * 22), f"Figure {idx + 1}. Chart summary .......... {12 + idx * 4}", fontsize=10.0)
+        for p in range(5, 25):
+            _add_text_page(doc, heading=f"Body {p}", footer=str(p))
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        self.assertEqual(info["toc_pages"], [3])
+        self.assertEqual(info.get("garbled_toc_adjacent_pages"), [2])
+        self.assertNotIn("\ufffd\ufffd\ufffd", info["toc_pages_text"][0]["text"])
+
+    def test_subsplit_slack_preservation_avoids_midpoint_cascade(self) -> None:
+        # 861p giant section with dense subsections every ~6p: minimal k=9 has 95.7p avg -> bumps k=10 -> 0 midpoints!
+        subs = [{"title": f"Ch {i}", "pdf_page": 5 + (i - 1) * 6, "sub_depth": 1} for i in range(1, 140)]
+        parts = bs.planner._subdivide_long_chapter("01", "Long Novel", 1, 861, 100, subs, None, 10.0)
+        self.assertTrue(all(p["pages"] <= 100 for p in parts))
+        self.assertEqual(sum(p["pages"] for p in parts), 861)
+        self.assertFalse(any(p.get("split_basis") == "midpoint" for p in parts))
+
+    def test_toc_roman_years_prose_guards_ufffd_figures_and_sandwiched_back_matter(self) -> None:
+        # 1. Strict Roman page token must NOT match English words like "civil"/"mild"/"dim", while keeping i..c
+        for bad_tok in ("civil", "mild", "livid", "vivid", "dim", "lid", "mid", "mix", "ill"):
+            self.assertIsNone(bs.constants._TOC_PAGE_TOKEN_RE.match(bad_tok), bad_tok)
+        for good_tok in ("i", "iv", "vi", "xiv", "xxviii", "xl", "lxxxix", "c"):
+            self.assertIsNotNone(bs.constants._TOC_PAGE_TOKEN_RE.match(good_tok), good_tok)
+
+        # 2. Edition history years ("First Edition, May 1939") & Preface prose must NOT enter toc_pages;
+        #    readable FIGURES page with `\ufffd` leaders must NOT false-positive as garbled CMap!
+        pdf = self.root / "input" / "toc_polish_guards.pdf"
+        doc = pymupdf.open()
+        # p.1: Edition history (FedReserve p.4 pattern)
+        pg_ed = doc.new_page(width=595, height=842)
+        for i, yr in enumerate((1939, 1947, 1954, 1961, 1974, 1984, 1994, 2005, 2016, 2021)):
+            pg_ed.insert_text((50, 90 + i * 20), f"Edition {i + 1}, May {yr}", fontsize=10.0)
+        # p.2: Real Contents
+        pg_toc = doc.new_page(width=595, height=842)
+        pg_toc.insert_text((50, 75), "Contents", fontsize=16.0, fontname="hebo")
+        for idx, (t, pno) in enumerate([("Preface", 4), ("Chapter 1 Overview", 10), ("Chapter 2 Analysis", 35), ("Notes", 60)]):
+            pg_toc.insert_text((50, 120 + idx * 24), f"{t} ............ {pno}", fontsize=10.5)
+        # p.3: 2-column Preface prose with trailing numbers & "civil" (WEF p.4 pattern)
+        pg_pref = doc.new_page(width=595, height=842)
+        pg_pref.insert_text((50, 60), "Preface", fontsize=16.0, fontname="hebo")
+        for i in range(14):
+            line = (
+                "Economic risks have fallen in the rankings since last year across international civil "
+                "organizations and global institutions working on complex challenges"
+            )
+            if i == 4:
+                line = "Concerns about armed conflict draw insights from global experts numbering some 100"
+            elif i == 8:
+                line = "The world has changed profoundly across regions and economies over the last 20"
+            pg_pref.insert_text((50, 100 + i * 20), line, fontsize=8.5)
+        pg_pref.insert_text((450, 800), "Global Risks Report 2025 4", fontsize=8.5)
+        for p in range(4, 25):
+            _add_text_page(doc, heading=f"Body {p}", footer=str(p))
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["toc_pages"], [2])
+
+        # Readable FIGURES page using `\ufffd` dot leaders (UNESCO p.15 pattern) must NOT flag as garbled
+        class _MockPage:
+            def __init__(self, txt: str) -> None:
+                self._txt = txt
+
+            def get_text(self, mode: str = "text") -> str:
+                return self._txt
+
+        fig_txt = "FIGURES\n" + "\n".join(
+            f"Figure {i}. Internet connectivity across schools and public libraries " + ("\ufffd" * 80) + f" {10 + i}"
+            for i in range(1, 15)
+        )
+        garbled_txt = "\x01\x04\x03\x06\x02\x05\x07\x0c\x15\x19" * 20
+        mock_doc = [_MockPage("Cover"), _MockPage(garbled_txt), _MockPage("Contents"), _MockPage(fig_txt)]
+        self.assertEqual(bs.toc._detect_garbled_toc_adjacent_pages(mock_doc, [3]), [2])
+
+        # 3. Saylor CC license Preface matches _FRONT_MATTER_RE, and sandwiched back-matter merges cleanly
+        saylor_pref = (
+            "This text was adapted by The Saylor Foundation under a Creative Commons "
+            "Attribution-NonCommercial-ShareAlike 3.0 License.   Preface"
+        )
+        self.assertIsNotNone(bs.constants._FRONT_MATTER_RE.match(saylor_pref))
+        plan = bs._build_split_plan(
+            90,
+            [
+                {"title": saylor_pref, "pdf_page": 1},
+                {"title": "Chapter 1: Foundations", "pdf_page": 3},
+                {"title": "Chapter 2: Applications", "pdf_page": 40},
+                {"title": "References", "pdf_page": 72},
+                {"title": "Methodology", "pdf_page": 76},
+                {"title": "Links for Print Edition", "pdf_page": 81},
+                {"title": "Versioning History", "pdf_page": 84},
+            ],
+            [],
+        )
+        self.assertEqual(plan[0]["role"], "front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 2))
+        self.assertEqual(plan[1]["start_page"], 3)
+        back_parts = [p for p in plan if p["role"] == "back_matter"]
+        self.assertTrue(len(back_parts) >= 1)
+        self.assertEqual(back_parts[0]["start_page"], 72)
+        self.assertEqual(back_parts[-1]["end_page"], 90)
+        self.assertTrue(all(p["pages"] >= 5 for p in plan if p["role"] != "front_matter"))
+
+    def test_security_regex_redos_linear_and_resolve_entries_cap(self) -> None:
+        # 1. Every compiled regex in book_splitter.constants must run in linear time (zero catastrophic ReDoS)
+        evil_inputs = [
+            "." * 10_000 + "z",
+            "abc" + "." * 10_000 + "z",
+            "..." + " " * 10_000 + "z",
+            " " * 10_000 + "z",
+            "a" + " " * 10_000 + "x",
+            "\ufffd " * 5_000 + "z",
+            "creative commons " * 500 + "x",
+            "a   " * 3_000 + "z",
+        ]
+        patterns = [v for v in vars(bs.constants).values() if isinstance(v, re.Pattern)]
+        self.assertGreaterEqual(len(patterns), 20)
+        t0 = time.perf_counter()
+        for pat in patterns:
+            for s in evil_inputs:
+                pat.match(s)
+                pat.search(s)
+        dt = time.perf_counter() - t0
+        # All ~300 adversarial 10k-char checks together must complete well under 1.5s (typically < 0.15s)
+        self.assertLess(dt, 1.5)
+
+        # 2. ResolveSplit must reject SpecJson exceeding MAX_RESOLVE_ENTRIES before opening PDF / running O(E*P) DP
+        pdf = self.root / "input" / "resolve_cap.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Dummy Book")
+        doc.save(str(pdf))
+        doc.close()
+
+        over_entries = [
+            {"title": f"Section {i}", "printed_page": i, "level": 1}
+            for i in range(1, bs.constants.MAX_RESOLVE_ENTRIES + 2)
+        ]
+        spec = self.root / "work" / "too_many_entries.json"
+        spec.write_text(json.dumps({"entries": over_entries}), encoding="utf-8")
+        with self.assertRaises(ValueError) as ctx:
+            bs.resolve_split(pdf, spec, repo_root=self.root)
+        self.assertIn("safety limit", str(ctx.exception))
 
 
 if __name__ == "__main__":
