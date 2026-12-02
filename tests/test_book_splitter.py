@@ -766,6 +766,137 @@ class TestBookSplitter(unittest.TestCase):
         finally:
             bs.MAX_SPLIT_STDOUT_FILES = orig_files_cap
 
+    def test_two_column_printed_toc_separated_and_dot_leaders_compacted(self) -> None:
+        pdf = self.root / "input" / "twocol_toc.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Title Page")
+        p_toc = doc.new_page(width=595, height=842)
+        p_toc.insert_text((60, 75), "Table of Contents", fontsize=16.0, fontname="hebo")
+        left_rows = [
+            "Chapter 1 Airspace ................... 1-1",
+            "1.1 Classes .......................... 1-2",
+            "1.2 Charts ........................... 1-5",
+            "1.3 Airfields ........................ 1-9",
+            "1.4 Procedures ...................... 1-14",
+            "1.5 Weather ......................... 1-18",
+        ]
+        right_rows = [
+            "Chapter 2 Radio ...................... 2-1",
+            "2.1 Comms ............................ 2-2",
+            "2.2 Transponders ..................... 2-6",
+            "2.3 Navigation ...................... 2-10",
+            "2.4 Radar ........................... 2-15",
+            "2.5 Emergencies ..................... 2-19",
+        ]
+        y = 120.0
+        for l_txt, r_txt in zip(left_rows, right_rows):
+            p_toc.insert_text((40, y), l_txt, fontsize=9.5, fontname="helv")
+            p_toc.insert_text((315, y), r_txt, fontsize=9.5, fontname="helv")
+            y += 22.0
+        for i in range(1, 20):
+            _add_text_page(doc, heading=f"Section {i}", footer=f"1-{i}")
+        doc.save(str(pdf))
+        doc.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        self.assertEqual(info["toc_pages"], [2])
+        txt = info["toc_pages_text"][0]["text"]
+        # Columns must NOT be stitched across the gutter onto the same line
+        self.assertNotIn("Chapter 1 Airspace   1-1   Chapter 2", txt)
+        self.assertIn("Chapter 1 Airspace   1-1", txt)
+        self.assertIn("Chapter 2 Radio   2-1", txt)
+        # Left column appears completely before Right column, and long dot leaders are collapsed
+        self.assertLess(txt.index("1.5 Weather   1-18"), txt.index("Chapter 2 Radio   2-1"))
+        self.assertNotIn("........", txt)
+
+    def test_mixed_level_tree_preserves_lvl1_chapter1_and_supports_8_plus_parts(self) -> None:
+        # Case A: Mixed-level tree (MIT Press style: L1 "1 Introduction" with L2 subsections BEFORE bare Roman Part I)
+        mixed = [
+            {"level": 1, "title": "Preface", "pdf_page": 10},
+            {"level": 1, "title": "1 Introduction", "pdf_page": 15},
+            {"level": 2, "title": "1.1 Overview", "pdf_page": 15},
+            {"level": 2, "title": "1.2 Supervised Learning", "pdf_page": 18},
+            {"level": 2, "title": "1.3 Unsupervised Learning", "pdf_page": 25},
+            {"level": 1, "title": "I Foundations", "pdf_page": 35},
+            {"level": 2, "title": "2 Probability", "pdf_page": 37},
+            {"level": 2, "title": "3 Statistics", "pdf_page": 60},
+            {"level": 2, "title": "4 Linear Algebra", "pdf_page": 85},
+            {"level": 1, "title": "II Linear Models", "pdf_page": 115},
+            {"level": 2, "title": "5 Regression", "pdf_page": 117},
+            {"level": 2, "title": "6 Classification", "pdf_page": 145},
+            {"level": 2, "title": "7 Generalized Models", "pdf_page": 175},
+            {"level": 1, "title": "Index", "pdf_page": 205},
+        ]
+        self.assertEqual(bs._choose_primary_level(mixed, total_pages=220), 2)
+        primaries, subs = bs._extract_primary_and_subs(mixed, 2)
+        p_titles = [p["title"] for p in primaries]
+        # Chapter 1 must remain intact as a single chapter; its 1.1..1.3 children belong in subs!
+        self.assertIn("1 Introduction", p_titles)
+        self.assertNotIn("1.1 Overview", p_titles)
+        self.assertNotIn("1.2 Supervised Learning", p_titles)
+        self.assertIn("1.1 Overview", [s["title"] for s in subs])
+        self.assertIn("2 Probability", p_titles)
+        self.assertIn("Index", p_titles)
+
+        # Case B: Massive 8-Part manual (13 L1 entries total: Doc Title, Contents, Preface, Part I..VIII, Bib, Index)
+        pg_entries = [
+            {"level": 1, "title": "Manual Documentation", "pdf_page": 1},
+            {"level": 1, "title": "Table of Contents", "pdf_page": 3},
+            {"level": 1, "title": "Preface", "pdf_page": 20},
+        ]
+        cur_p = 30
+        for part_i, rom in enumerate(["I", "II", "III", "IV", "V", "VI", "VII", "VIII"], 1):
+            pg_entries.append({"level": 1, "title": f"Part {rom}. Section Group {part_i}", "pdf_page": cur_p})
+            cur_p += 2
+            for ch_j in range(1, 4):
+                pg_entries.append({"level": 2, "title": f"Chapter {(part_i - 1) * 3 + ch_j}. Topic", "pdf_page": cur_p})
+                cur_p += 25
+        pg_entries.append({"level": 1, "title": "Bibliography", "pdf_page": cur_p})
+        pg_entries.append({"level": 1, "title": "Index", "pdf_page": cur_p + 5})
+        self.assertEqual(bs._choose_primary_level(pg_entries, total_pages=cur_p + 20), 2)
+
+    def test_front_matter_anchor_lookahead_and_chapter1_negative_guard(self) -> None:
+        # Positive: Book Title + License/About Publisher BEFORE Dedication/Contents/Acknowledgments
+        entries = [
+            {"title": "Introduction to Psychology - 1st Edition", "pdf_page": 1},
+            {"title": "Introduction to Psychology - 1st Edition", "pdf_page": 2},
+            {"title": "Dedication", "pdf_page": 6},
+            {"title": "Contents", "pdf_page": 7},
+            {"title": "About Open Education", "pdf_page": 12},
+            {"title": "Acknowledgments", "pdf_page": 15},
+            {"title": "Chapter 1. Introducing Psychology", "pdf_page": 17},
+            {"title": "Chapter 2. Research Methods", "pdf_page": 55},
+        ]
+        plan = bs._build_split_plan(200, entries, [])
+        self.assertEqual(plan[0]["name"], "00_front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 16))
+        self.assertEqual(plan[1]["start_page"], 17)
+        self.assertIn("chapter_1", plan[1]["name"])
+
+        # Negative guard 1: NEVER swallow Chapter 1 even if a front-matter-like title appears after it
+        ch1_first = [
+            {"title": "My Book Title", "pdf_page": 1},
+            {"title": "Chapter 1: Core Theory", "pdf_page": 3},
+            {"title": "About the Author", "pdf_page": 18},
+            {"title": "Chapter 2: Practice", "pdf_page": 20},
+        ]
+        plan_neg1 = bs._build_split_plan(150, ch1_first, [])
+        self.assertEqual((plan_neg1[0]["start_page"], plan_neg1[0]["end_page"]), (1, 2))
+        self.assertEqual(plan_neg1[1]["start_page"], 3)
+        self.assertIn("chapter_1", plan_neg1[1]["name"])
+
+        # Negative guard 2: NEVER swallow a chapter-sized (>=12p) Prologue sitting before a later Preface
+        long_prologue = [
+            {"title": "Prologue", "pdf_page": 1},
+            {"title": "Preface", "pdf_page": 15},
+            {"title": "Chapter 1: Main Story", "pdf_page": 18},
+        ]
+        plan_neg2 = bs._build_split_plan(200, long_prologue, [])
+        self.assertEqual(plan_neg2[0]["start_page"], 1)
+        self.assertIn("prologue", plan_neg2[0]["name"])
+
 
 if __name__ == "__main__":
     unittest.main()

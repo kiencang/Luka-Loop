@@ -92,12 +92,18 @@ _TOC_LINE_TRAILING_PAGE_RE = re.compile(
 )
 _WEAK_TOC_HEAD_END_RE = re.compile(r"[=+\-,({\[<>]$")
 _TOC_DOTTED_RE = re.compile(r"(?:\.{3,}|·{3,})")
+_LONG_DOT_LEADER_RE = re.compile(r"\s*(?:(?:\.\s*){4,}|(?:·\s*){4,}|…{2,})\s*")
 _PART_LABEL_RE = re.compile(r"^(?:part|phần|phan|book|section)\s+(?:[ivxlcdm]+|\d+)\b", re.IGNORECASE)
 _BARE_ROMAN_PART_RE = re.compile(
     r"^(?P<rom>(?:X{1,3}(?:IX|IV|V?I{0,3})?|IX|IV|VI{0,3}|I{1,3}))(?:[.:]|\s+[-–—])?\s+[A-ZÀ-Ỹ]"
 )
 _EXPLICIT_CHAPTER_OR_PART_RE = re.compile(
     r"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+)\b",
+    re.IGNORECASE,
+)
+_BODY_START_STOP_RE = re.compile(
+    r"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+)\b|"
+    r"^\d+(?:\.|:)?\s+[A-ZÀ-Ỹ]|^introduction\s*$",
     re.IGNORECASE,
 )
 _CHAPTER_HEADING_RE = re.compile(
@@ -109,14 +115,17 @@ _CHAPTER_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 _BACK_MATTER_RE = re.compile(
-    r"^(?:appendix|appendices|references|bibliography|index|glossary|epilogue|afterword|notes|"
-    r"further\s+reading|solutions|answers|answer\s+key|phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
+    r"^(?:appendix|appendices|references|bibliography|index|symbol\s+index|glossary|epilogue|afterword|notes|"
+    r"further\s+reading|solutions|answers|answer\s+key|colophon|photo\s+credits|versioning\s+history|"
+    r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
     re.IGNORECASE,
 )
 _FRONT_MATTER_RE = re.compile(
-    r"^(?:cover|title\s+page|half\s+title|copyright|dedication|contents|table\s+of\s+contents|"
-    r"brief\s+contents|list\s+of\s+(?:figures|tables|contributors|abbreviations|symbols)|"
-    r"preface|foreword|acknowledg(?:e)?ments?|about\s+the\s+author|how\s+to\s+use|notation|"
+    r"^(?:cover|title\s+page|half\s+title|copyright|license|dedications?|contributors?|"
+    r"contents|table\s+of\s+contents|brief\s+contents|"
+    r"list\s+of\s+(?:figures|tables|contributors|abbreviations|acronyms|symbols|boxes|maps|plates|charts)|"
+    r"preface|foreword|acknowledg(?:e)?ments?|about\s+(?:the|this)\s+(?:author|book)|"
+    r"how\s+to\s+use|summary\s+of\s+notation|notation|"
     r"bìa|mục\s+lục|lời\s+nói\s+đầu|lời\s+tựa|lời\s+cảm\s+ơn)\b",
     re.IGNORECASE,
 )
@@ -739,9 +748,9 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
     # or unlabeled <=3 top-level wrappers whose level-2 children have chapter-sized spans (>= 8p avg)
     part_like = sum(1 for e in lvl1 if _PART_LABEL_RE.match((e.get("title") or "").strip()))
     if (
-        len(non_fb_lvl1) <= 8
-        and len(lvl1) <= 12
-        and len(lvl2) >= max(4, len(non_fb_lvl1) * 2)
+        len(non_fb_lvl1) <= 12
+        and len(lvl1) <= 20
+        and len(lvl2) >= max(4, part_like * 2)
         and part_like >= max(2, len(non_fb_lvl1) // 2)
     ):
         return min_lvl + 1
@@ -804,6 +813,11 @@ def _extract_primary_and_subs(
     primaries: list[dict[str, Any]] = []
     subs: list[dict[str, Any]] = []
 
+    parent_titles = [str(e.get("title") or "").strip() for e in entries if int(e.get("level", 1)) == parent_lvl]
+    has_labeled_parts = any(
+        _PART_LABEL_RE.match(t) or (_parse_bare_roman_part(t) is not None) for t in parent_titles
+    )
+
     idx = 0
     n = len(entries)
     # Any primary-level entries before the first parent_lvl node
@@ -827,8 +841,26 @@ def _extract_primary_and_subs(
         grand = [d for d in desc if int(d.get("level", 1)) == primary_lvl + 1]
         p_title = str(parent.get("title") or "").strip()
         is_fb = bool(_FRONT_MATTER_RE.match(p_title) or _BACK_MATTER_RE.match(p_title))
+        is_labeled_part = bool(_PART_LABEL_RE.match(p_title) or (_parse_bare_roman_part(p_title) is not None))
 
-        if direct and not is_fb:
+        if has_labeled_parts:
+            # In mixed-level trees (e.g. Chapter 1 "Introduction" at L1 before "Part I"),
+            # ONLY unwrap genuine Part wrappers; keep standalone L1 chapters intact and route their L2 children to subs.
+            unwrap_parent = bool(direct and is_labeled_part and not is_fb)
+        else:
+            decimal_sub_cnt = sum(
+                1 for d in direct if re.match(r"^\d+\.\d+\b", str(d.get("title") or "").strip())
+            )
+            looks_like_chapter = bool(
+                _EXPLICIT_CHAPTER_OR_PART_RE.match(p_title)
+                or re.match(r"^\d+(?:\.|:)?\s+", p_title)
+                or re.match(r"^introduction\b", p_title, re.IGNORECASE)
+            )
+            unwrap_parent = bool(
+                direct and not is_fb and not looks_like_chapter and decimal_sub_cnt < max(1, len(direct) // 2)
+            )
+
+        if unwrap_parent:
             # Parent is a Part wrapper: emit it as a Part divider so 0-2p dividers absorb cleanly
             # into the first chapter while >2p Part intros remain preserved.
             p_div = dict(parent)
@@ -837,7 +869,7 @@ def _extract_primary_and_subs(
             primaries.extend(dict(d) for d in direct)
             subs.extend(dict(g) for g in grand)
         else:
-            # Standalone lvl1 section (Front Matter, Introduction, Solutions, Appendix, Index)
+            # Standalone lvl1 section (Front Matter, Chapter 1 Introduction, Solutions, Appendix, Index)
             primaries.append(dict(parent))
             subs.extend(dict(d) for d in direct)
 
@@ -897,8 +929,91 @@ def _validate_embedded_toc(raw_toc: list[list[Any]], total_pages: int) -> tuple[
 # ------------------------------------------------------------------------------
 
 
+def _group_frags_into_visual_rows(
+    frags: list[dict[str, Any]],
+    *,
+    page_h: float,
+    col_left: float,
+    col_right: float,
+) -> list[dict[str, Any]]:
+    """Group text fragments within a single column `[col_left, col_right]` into horizontal rows by y-coordinate."""
+    if not frags:
+        return []
+    col_w = max(1.0, col_right - col_left)
+    ordered = sorted(frags, key=lambda f: (f["y_mid"], f["x0"]))
+    row_groups: list[list[dict[str, Any]]] = []
+    row_ymids: list[float] = []
+    row_sizes: list[float] = []
+    for f in ordered:
+        if row_groups:
+            tol = max(3.5, 0.42 * max(f["size"], row_sizes[-1]))
+            if abs(f["y_mid"] - row_ymids[-1]) <= tol:
+                row_groups[-1].append(f)
+                n_grp = len(row_groups[-1])
+                row_ymids[-1] = ((row_ymids[-1] * (n_grp - 1)) + f["y_mid"]) / float(n_grp)
+                row_sizes[-1] = max(row_sizes[-1], f["size"])
+                continue
+        row_groups.append([f])
+        row_ymids.append(f["y_mid"])
+        row_sizes.append(f["size"])
+
+    rows: list[dict[str, Any]] = []
+    for grp in row_groups:
+        grp.sort(key=lambda f: f["x0"])
+        parts: list[str] = [grp[0]["text"]]
+        for prev_f, cur_f in zip(grp, grp[1:]):
+            gap = cur_f["x0"] - prev_f["x1"]
+            parts.append("   " if gap >= 18.0 else " ")
+            parts.append(cur_f["text"])
+        row_text = "".join(parts).strip()
+        y0_norm = min(f["y0"] for f in grp) / page_h
+        y1_norm = max(f["y1"] for f in grp) / page_h
+        max_sz = max(f["max_size"] for f in grp)
+        has_dots = bool(_TOC_DOTTED_RE.search(row_text))
+
+        trailing_page = ""
+        is_right_aligned_page = False
+        if len(grp) >= 2:
+            last_f = grp[-1]
+            prev_f = grp[-2]
+            last_txt = last_f["text"].strip()
+            gap_last = last_f["x0"] - prev_f["x1"]
+            head_txt = " ".join(f["text"] for f in grp[:-1]).strip()
+            rel_x0 = (last_f["x0"] - col_left) / col_w
+            if (
+                len(head_txt) >= 2
+                and _TOC_PAGE_TOKEN_RE.match(last_txt)
+                and (gap_last >= 14.0 or rel_x0 >= 0.65 or has_dots)
+            ):
+                trailing_page = last_txt
+                is_right_aligned_page = True
+
+        if not trailing_page:
+            m = _TOC_LINE_TRAILING_PAGE_RE.match(row_text)
+            if m:
+                head_s = m.group("head").strip()
+                pg_s = m.group("page").strip()
+                if has_dots or (not _WEAK_TOC_HEAD_END_RE.search(head_s)):
+                    trailing_page = pg_s
+                    if has_dots or "   " in row_text:
+                        is_right_aligned_page = True
+
+        rows.append(
+            {
+                "text": row_text,
+                "y0_norm": y0_norm,
+                "y1_norm": y1_norm,
+                "max_size": max_sz,
+                "trailing_page": trailing_page,
+                "is_right_aligned_page": is_right_aligned_page,
+                "has_dots": has_dots,
+            }
+        )
+    return rows
+
+
 def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
-    """Reconstruct visual horizontal rows by y-coordinate (handles right-aligned TOC page columns)."""
+    """Reconstruct visual horizontal rows by y-coordinate (handles 1-column AND 2-column printed TOC layouts)."""
     rect = page.rect
     page_h = max(1.0, float(rect.height))
     page_w = max(1.0, float(rect.width))
@@ -947,75 +1062,56 @@ def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
     if not frags:
         return []
 
-    frags.sort(key=lambda f: (f["y_mid"], f["x0"]))
-    row_groups: list[list[dict[str, Any]]] = []
-    row_ymids: list[float] = []
-    row_sizes: list[float] = []
-    for f in frags:
-        if row_groups:
-            tol = max(3.5, 0.42 * max(f["size"], row_sizes[-1]))
-            if abs(f["y_mid"] - row_ymids[-1]) <= tol:
-                row_groups[-1].append(f)
-                n_grp = len(row_groups[-1])
-                row_ymids[-1] = ((row_ymids[-1] * (n_grp - 1)) + f["y_mid"]) / float(n_grp)
-                row_sizes[-1] = max(row_sizes[-1], f["size"])
+    # Check strictly for a 2-column TOC page (both left half and right half carry independent trailing-page rows
+    # separated by a clean vertical gutter near the horizontal middle, with minimal cross-gutter fragments).
+    header_frags = [f for f in frags if (f["y0"] / page_h) < 0.08]
+    footer_frags = [f for f in frags if (f["y1"] / page_h) > 0.93]
+    body_frags = [f for f in frags if 0.08 <= (f["y0"] / page_h) and (f["y1"] / page_h) <= 0.93]
+
+    if len(body_frags) >= 12:
+        best_split: tuple[int, float, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None = None
+        for frac in (0.46, 0.48, 0.50, 0.52, 0.54):
+            sx = page_w * frac
+            left_f = [f for f in body_frags if f["x1"] <= sx + 4.0]
+            right_f = [f for f in body_frags if f["x0"] >= sx - 4.0]
+            span_f = [f for f in body_frags if f["x0"] < sx - 4.0 and f["x1"] > sx + 4.0]
+            if len(left_f) < 6 or len(right_f) < 6:
                 continue
-        row_groups.append([f])
-        row_ymids.append(f["y_mid"])
-        row_sizes.append(f["size"])
+            # Allow spanning top heading (e.g. "Table of Contents") plus at most 8% noise
+            non_head_span = [f for f in span_f if (f["y0"] / page_h) > 0.18]
+            if len(non_head_span) > max(2, int(len(body_frags) * 0.08)):
+                continue
+            left_rows = _group_frags_into_visual_rows(left_f, page_h=page_h, col_left=0.0, col_right=sx)
+            right_rows = _group_frags_into_visual_rows(right_f, page_h=page_h, col_left=sx, col_right=page_w)
+            l_toc = sum(1 for r in left_rows if r["trailing_page"])
+            r_toc = sum(1 for r in right_rows if r["trailing_page"])
+            if l_toc >= 4 and r_toc >= 4:
+                score_2col = l_toc + r_toc - len(non_head_span) * 3
+                if best_split is None or score_2col > best_split[0]:
+                    best_split = (score_2col, sx, left_rows, right_rows, span_f)
 
-    rows: list[dict[str, Any]] = []
-    for grp in row_groups:
-        grp.sort(key=lambda f: f["x0"])
-        parts: list[str] = [grp[0]["text"]]
-        for prev_f, cur_f in zip(grp, grp[1:]):
-            gap = cur_f["x0"] - prev_f["x1"]
-            parts.append("   " if gap >= 18.0 else " ")
-            parts.append(cur_f["text"])
-        row_text = "".join(parts).strip()
-        y0_norm = min(f["y0"] for f in grp) / page_h
-        y1_norm = max(f["y1"] for f in grp) / page_h
-        max_sz = max(f["max_size"] for f in grp)
-        has_dots = bool(_TOC_DOTTED_RE.search(row_text))
+        if best_split is not None:
+            _, _, left_rows, right_rows, span_f = best_split
+            top_span = [f for f in span_f if (f["y0"] / page_h) <= 0.18]
+            other_span = [f for f in span_f if (f["y0"] / page_h) > 0.18]
+            out_rows: list[dict[str, Any]] = []
+            if header_frags or top_span:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(header_frags + top_span, page_h=page_h, col_left=0.0, col_right=page_w)
+                )
+            out_rows.extend(left_rows)
+            out_rows.extend(right_rows)
+            if other_span:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(other_span, page_h=page_h, col_left=0.0, col_right=page_w)
+                )
+            if footer_frags:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(footer_frags, page_h=page_h, col_left=0.0, col_right=page_w)
+                )
+            return out_rows
 
-        trailing_page = ""
-        is_right_aligned_page = False
-        if len(grp) >= 2:
-            last_f = grp[-1]
-            prev_f = grp[-2]
-            last_txt = last_f["text"].strip()
-            gap_last = last_f["x0"] - prev_f["x1"]
-            head_txt = " ".join(f["text"] for f in grp[:-1]).strip()
-            if (
-                len(head_txt) >= 2
-                and _TOC_PAGE_TOKEN_RE.match(last_txt)
-                and (gap_last >= 14.0 or (last_f["x0"] / page_w) >= 0.65 or has_dots)
-            ):
-                trailing_page = last_txt
-                is_right_aligned_page = True
-
-        if not trailing_page:
-            m = _TOC_LINE_TRAILING_PAGE_RE.match(row_text)
-            if m:
-                head_s = m.group("head").strip()
-                pg_s = m.group("page").strip()
-                if has_dots or (not _WEAK_TOC_HEAD_END_RE.search(head_s)):
-                    trailing_page = pg_s
-                    if has_dots or "   " in row_text:
-                        is_right_aligned_page = True
-
-        rows.append(
-            {
-                "text": row_text,
-                "y0_norm": y0_norm,
-                "y1_norm": y1_norm,
-                "max_size": max_sz,
-                "trailing_page": trailing_page,
-                "is_right_aligned_page": is_right_aligned_page,
-                "has_dots": has_dots,
-            }
-        )
-    return rows
+    return _group_frags_into_visual_rows(frags, page_h=page_h, col_left=0.0, col_right=page_w)
 
 
 def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
@@ -1208,10 +1304,11 @@ def _extract_bounded_pages_text(
             continue
         rows = _extract_visual_rows(doc[p - 1])
         if rows:
-            text = "\n".join(r["text"] for r in rows if r["text"])
+            # Collapse long dotted leaders ("......." / ". . . .") to save ~40-50% TOC tokens cleanly
+            text = "\n".join(_LONG_DOT_LEADER_RE.sub("   ", r["text"]).strip() for r in rows if r["text"])
         else:
             raw_txt = doc[p - 1].get_text("text") or ""
-            cleaned_lines = [_clean_bookmark_title(ln) for ln in raw_txt.splitlines()]
+            cleaned_lines = [_LONG_DOT_LEADER_RE.sub("   ", _clean_bookmark_title(ln)).strip() for ln in raw_txt.splitlines()]
             text = "\n".join(ln for ln in cleaned_lines if ln)
         encoded = text.encode("utf-8")
         if total_bytes + len(encoded) > max_bytes:
@@ -1431,11 +1528,39 @@ def _build_split_plan(
     ):
         first_body_idx += 1
 
+    # Safe front-matter anchor lookahead: handles books (Pressbooks, AsciiDoc, DocBook, Word)
+    # whose opening bookmark(s) are the book title or short publisher notes BEFORE Contents/Preface/Acknowledgments.
+    # Strictly stops before any chapter opener, Part divider, Introduction, or chapter-sized (>=12p) entry.
+    max_fm_page = min(40, int(total_pages * 0.15))
+    last_fm_anchor: int | None = None
+    scan_limit = min(len(deduped) - 1, first_body_idx + 10)
+    for idx_fm in range(first_body_idx, scan_limit):
+        cand = deduped[idx_fm]
+        cand_p = int(cand["pdf_page"])
+        if cand_p > max_fm_page:
+            break
+        if cand.get("is_part_divider") or cand.get("absorbed_part_divider"):
+            break
+        ct = str(cand.get("title") or "").strip()
+        cl = str(cand.get("label") or "").strip()
+        if (
+            _BODY_START_STOP_RE.match(ct)
+            or _BODY_START_STOP_RE.match(cl)
+            or (_parse_bare_roman_part(ct) is not None)
+        ):
+            break
+        span = int(deduped[idx_fm + 1]["pdf_page"]) - cand_p
+        if _FRONT_MATTER_RE.match(ct):
+            last_fm_anchor = idx_fm
+        elif span >= 12:
+            break
+    if last_fm_anchor is not None:
+        first_body_idx = last_fm_anchor + 1
+
     # Strict PageLabels front-matter folding: only when non-Arabic labels (e.g. i..xix) precede Arabic 1
     if page_label_hints and page_label_hints.get("has_non_arabic_prefix"):
         arabic_printed = page_label_hints.get("arabic_start_printed")
         arabic_pdf = int(page_label_hints.get("arabic_start_pdf_page") or 0)
-        max_fm_page = min(40, int(total_pages * 0.15))
         if arabic_printed == 1 and 2 <= arabic_pdf <= max_fm_page:
             while first_body_idx < len(deduped) - 1:
                 cand = deduped[first_body_idx]
