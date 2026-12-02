@@ -2347,6 +2347,130 @@ class TestBookSplitter(unittest.TestCase):
         self.assertFalse(res_full["needs_confirmation"])
         self.assertEqual(res_full["suspicious_long_chapters"], [])
 
+    def test_printed_toc_3col_cards_spread_index_serial_alpha_pages_and_hyperlinked_toc(self) -> None:
+        # 1. Glossy 2-col + 3-col card TOC below y=0.35 (IRENA pattern) + bare "Graphs" stop (BIS pattern)
+        pdf1 = self.root / "input" / "toc_3col_cards_and_graphs.pdf"
+        doc1 = pymupdf.open()
+        _add_text_page(doc1, heading="Cover")
+        # p.2: Top front-matter block (y=0.10..0.33) + 2 columns below (y>=0.44)
+        p2 = doc1.new_page(width=500, height=710)
+        p2.insert_text((150, 50), "TABLE OF CONTENTS", fontsize=16.0, fontname="hebo")
+        for idx, (lbl, pg_s) in enumerate([("Scenarios", "03"), ("Foreword", "04"), ("Figures", "08"), ("Abbreviations", "11")]):
+            p2.insert_text((150, 170 + idx * 18), f"{lbl} ...................... {pg_s}", fontsize=9.5)
+        for idx, (lbl, pg_s) in enumerate([("CHAPTER 1", ""), ("Net Zero ... 22", ""), ("1.1 Plans ... 24", ""), ("1.2 Track ... 28", ""), ("1.3 Grid ... 34", "")]):
+            p2.insert_text((150, 320 + idx * 24), lbl, fontsize=9.0)
+        for idx, (lbl, pg_s) in enumerate([("CHAPTER 2", ""), ("Milestones ... 40", ""), ("2.1 Power ... 43", ""), ("2.2 Infra ... 55", ""), ("2.3 Finance ... 59", "")]):
+            p2.insert_text((300, 320 + idx * 24), lbl, fontsize=9.0)
+        # p.3: Single front item "EXECUTIVE SUMMARY ... 12" at top + 3 columns (Ch.3 68..88, Ch.4 92..100, Ch.5 102..122)
+        p3 = doc1.new_page(width=500, height=710)
+        p3.insert_text((50, 175), "EXECUTIVE SUMMARY .............. 12", fontsize=9.5)
+        cols3 = [
+            (50, [("CHAPTER 3", ""), ("Flexibility ... 68", ""), ("3.1 Infra ... 70", ""), ("3.2 Barriers ... 83", ""), ("3.3 Policy ... 88", "")]),
+            (195, [("CHAPTER 4", ""), ("Finance ... 92", ""), ("4.1 Region ... 94", ""), ("4.2 Gaps ... 97", ""), ("4.3 Skills ... 100", "")]),
+            (340, [("CHAPTER 5", ""), ("Social ... 102", ""), ("5.1 Impacts ... 104", ""), ("5.2 Trade ... 108", ""), ("5.3 Access ... 122", "")]),
+        ]
+        for cx, items in cols3:
+            for idx, (lbl, _) in enumerate(items):
+                p3.insert_text((cx, 320 + idx * 24), lbl, fontsize=8.5)
+        # p.4: Bare "Graphs" heading (BIS p.7 pattern) -> must score negative and stop TOC!
+        p4 = doc1.new_page(width=500, height=710)
+        p4.insert_text((50, 80), "Graphs", fontsize=14.0, fontname="hebo")
+        for i in range(8):
+            p4.insert_text((50, 120 + i * 20), f"{i + 1} Sample chart caption .............. {8 + i * 10}", fontsize=9.5)
+        for _ in range(15):
+            _add_text_page(doc1, body="Body text.")
+        doc1.save(str(pdf1))
+        det1 = bs.toc._detect_printed_toc_pages(doc1)
+        self.assertEqual(det1, [2, 3])
+        sc_g, _, _, _ = bs.toc._score_toc_page_visual(doc1[3])
+        self.assertLess(sc_g, 0.0)
+        blks1, _ = bs.toc._extract_bounded_pages_text(doc1, det1)
+        t3 = blks1[1]["text"]
+        self.assertLess(t3.index("3.3 Policy"), t3.index("4.1 Region"))
+        self.assertLess(t3.index("4.3 Skills"), t3.index("5.1 Impacts"))
+        doc1.close()
+
+        # 2. Front "Index" TOC table with serial-prefixed "11. CHAPTER 11" (Pharmacology pattern) +
+        #    recto 2-col shifted gutter 0.53 with alpha-hyphenated tail pages A-1, G-1, I-1 (FAA PHAK pattern)
+        pdf2 = self.root / "input" / "toc_index_serial_and_faa_alpha.pdf"
+        doc2 = pymupdf.open()
+        _add_text_page(doc2, heading="Cover")
+        pi1 = doc2.new_page(width=450, height=650)
+        pi1.insert_text((190, 45), "Index", fontsize=14.0, fontname="hebo")
+        pi1.insert_text((35, 70), "Sl. Chapter/s Title & Authors        Page No.", fontsize=9.5)
+        for i in range(1, 6):
+            yy = 100 + (i - 1) * 70
+            pi1.insert_text((35, yy), f"{i}. CHAPTER {i:02d}", fontsize=9.5)
+            pi1.insert_text((55, yy + 16), f"Topic Alpha {i}   {i * 25}", fontsize=9.5)
+        pi2 = doc2.new_page(width=450, height=650)
+        pi2.insert_text((190, 45), "Index", fontsize=14.0, fontname="hebo")
+        pi2.insert_text((35, 70), "Sl. Title/Details                    Page No.", fontsize=9.5)
+        for i in range(11, 16):
+            yy = 100 + (i - 11) * 70
+            pi2.insert_text((35, yy), f"{i}. CHAPTER {i:02d}", fontsize=9.5)
+            pi2.insert_text((55, yy + 16), f"Topic Beta {i}   {140 + (i - 10) * 25}", fontsize=9.5)
+        # p.4: Shifted 0.53 recto 2-col TOC with letter-hyphenated tail A-1, G-1, I-1
+        pf = doc2.new_page(width=600, height=800)
+        for i in range(12):
+            yy = 70 + i * 24
+            pf.insert_text((84, yy), f"Section 17.{i + 1} Aerodynamics ........ 17-{i + 1}", fontsize=9.0)
+        for i, (lbl, pg_s) in enumerate([("Appendix A Perf ........ A-1", ""), ("Glossary ........ G-1", ""), ("Index ........ I-1", "")]):
+            pf.insert_text((328, 70 + i * 24), lbl, fontsize=9.0)
+        doc2.save(str(pdf2))
+        sc_i1, n_i1, h_i1, ints_i1 = bs.toc._score_toc_page_visual(doc2[1])
+        sc_i2, n_i2, h_i2, ints_i2 = bs.toc._score_toc_page_visual(doc2[2])
+        self.assertTrue(h_i1)
+        self.assertTrue(h_i2)
+        self.assertEqual(ints_i1, [25, 50, 75, 100, 125])
+        self.assertEqual(ints_i2, [165, 190, 215, 240, 265])
+        rows_pf = bs.toc._extract_visual_rows(doc2[3])
+        self.assertEqual({r["col_id"] for r in rows_pf}, {1, 2})
+        self.assertTrue(any(r["col_id"] == 2 and r["trailing_page"] == "A-1" for r in rows_pf))
+        self.assertTrue(any(r["col_id"] == 2 and r["trailing_page"] == "I-1" for r in rows_pf))
+        doc2.close()
+
+        # 3. 2-up landscape spread (Left=Copyright prose, Right=Left-numbered TOC with quoted titles)
+        #    + Unnumbered hyperlinked "Table of Content" using internal LINK_GOTO (KeysToRome pattern)
+        pdf3 = self.root / "input" / "toc_spread_and_hyperlinks.pdf"
+        doc3 = pymupdf.open()
+        sp = doc3.new_page(width=960, height=700)
+        for i in range(10):
+            sp.insert_text((40, 100 + i * 24), "This work is provided online as open access under Creative Commons attribution license terms.", fontsize=9.0)
+        sp.insert_text((530, 80), "Table of Contents", fontsize=14.0, fontname="hebo")
+        spread_items = [
+            ("07", "Acknowledgements"), ("17", "Actions"), ("19", '"Crossing Bodies: Postcolonial Visions"'),
+            ("37", '"The Memory of the Sea"'), ("67", "Rethinking Museums"), ("115", "Research by Design"),
+        ]
+        for i, (pg_s, title_s) in enumerate(spread_items):
+            sp.insert_text((530, 130 + i * 28), f"{pg_s}   {title_s}", fontsize=9.5)
+        doc3.save(str(pdf3))
+        sc_sp, n_sp, h_sp, ints_sp = bs.toc._score_toc_page_visual(doc3[0])
+        self.assertTrue(h_sp)
+        self.assertGreaterEqual(n_sp, 6)
+        self.assertEqual(ints_sp, [7, 17, 19, 37, 67, 115])
+        doc3.close()
+
+        pdf4 = self.root / "input" / "toc_hyperlinked_unnumbered.pdf"
+        doc4 = pymupdf.open()
+        _add_text_page(doc4, heading="Cover")
+        doc4.new_page(width=595, height=842)
+        for _ in range(45):
+            _add_text_page(doc4, body="Catalog item description.")
+        ph = doc4[1]
+        ph.insert_text((200, 60), "Table of Content", fontsize=16.0, fontname="hebo")
+        link_targets = [5, 8, 12, 16, 20, 24, 28, 33, 38, 42]
+        for idx, t_pg in enumerate(link_targets):
+            yy = 110 + idx * 24
+            ph.insert_text((80, yy), f"Section {idx + 1}: Exhibition Gallery Overview", fontsize=10.5)
+            ph.insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(78, yy - 12, 340, yy + 4), "page": t_pg - 1})
+        doc4.save(str(pdf4))
+        det4 = bs.toc._detect_printed_toc_pages(doc4)
+        self.assertEqual(det4, [2])
+        blks4, _ = bs.toc._extract_bounded_pages_text(doc4, det4)
+        self.assertIn("[pdf p.5]", blks4[0]["text"])
+        self.assertIn("[pdf p.42]", blks4[0]["text"])
+        doc4.close()
+
 
 if __name__ == "__main__":
     unittest.main()

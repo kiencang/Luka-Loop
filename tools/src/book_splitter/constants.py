@@ -48,17 +48,21 @@ MAX_BOOKMARK_SNAP_UNIQUE_PAGES = 250  # unique page-parse budget in _snap_off_by
 MAX_SPEC_JSON_BYTES = 10 * 1024 * 1024  # 10 MB hard cap for -SpecJson files
 
 _TOC_HEADING_RE = re.compile(
-    r"(?:^|\b)(?:table\s+of\s+contents|brief\s+contents|detailed\s+contents|contents|mục\s+lục|muc\s+luc)(?:\b|$)",
+    r"(?:^|\b)(?:table\s+of\s+contents?|brief\s+contents?|detailed\s+contents?|contents|mục\s+lục|muc\s+luc)(?:\b|$)",
+    re.IGNORECASE,
+)
+_TOC_TABLE_HEADER_RE = re.compile(
+    r"\b(?:sl\.?|s\.?\s*no\.?|sr\.?\s*no\.?|chapter(?:/s)?|title)\b[^\n]{0,80}\bpage(?:\s*no\.?)?\b",
     re.IGNORECASE,
 )
 _TOC_PROSE_MENTION_RE = re.compile(r"\bthe\s+contents\s+of\b", re.IGNORECASE)
 _NON_TOC_LIST_RE = re.compile(
     r"(?:^|\b)(?:(?:list\s*of|table\s+of)\s+(?:figures(?:\s+and\s+tables)?|tables(?:\s+and\s+figures)?|"
-    r"illustrations|abbreviations|symbols|acronyms|boxes|maps|plates|charts|"
+    r"illustrations|abbreviations|symbols|acronyms|boxes|maps|plates|charts|graphs|diagrams|"
     r"examples|algorithms|(?:code\s+)?listings|changes)|"
     r"errata|change\s+log|revision\s+history|document\s+history|record\s+of\s+changes|summary\s+of\s+changes|"
     r"danh\s+mục\s+(?:hình|bảng|từ\s+viết\s+tắt))(?:\b|$)|"
-    r"^\s*(?:figures|tables|boxes|illustrations|maps|charts|plates)\s*$",
+    r"^\s*(?:figures|tables|boxes|illustrations|maps|charts|graphs|diagrams|plates)\s*$",
     re.IGNORECASE,
 )
 _TOC_STOP_PROSE_HEAD_RE = re.compile(
@@ -71,20 +75,21 @@ _STRICT_ROMAN_PAGE_PAT = (
     r"(?:ix|iv|v?i{1,3}|v))"
 )
 _TOC_PAGE_TOKEN_RE = re.compile(
-    rf"^(?:\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}}|[A-Z]-\d{{1,3}})$",
+    rf"^(?:\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}}|[A-Z]{{1,2}}-\d{{1,3}})$",
     re.IGNORECASE,
 )
 _TOC_LINE_TRAILING_PAGE_RE = re.compile(
     r"^(?P<head>.{3,}?)(?:(?<![.·\-–—_\ufffd])[.·\-–—_\ufffd]{2,}+|(?<!\s)\s++)\s*+"
-    rf"(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}})[ \t]*+$",
+    rf"(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}}|[A-Z]{{1,2}}-\d{{1,3}})[ \t]*+$",
     re.IGNORECASE,
 )
 _TOC_LINE_LEADING_PAGE_RE = re.compile(
-    rf"^(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT})\s++(?P<tail>[A-Za-zÀ-Ỹ][^\n]{{2,}})$",
+    rf"^(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT})\s++(?P<tail>[\"'“‘«]?[A-Za-zÀ-Ỹ][^\n]{{2,}})$",
     re.IGNORECASE,
 )
 _BARE_TOC_STRUCTURAL_LABEL_RE = re.compile(
-    rf"^(?:chapter|ch\.|part|unit|section|book|module|lesson|appendix|annex|volume|vol\.|phần|chương)"
+    rf"^(?:\d{{1,3}}[.)]\s++)?"
+    rf"(?:chapter|ch\.|part|unit|section|book|module|lesson|appendix|annex|volume|vol\.|phần|chương)"
     rf"\s++(?:\d{{1,3}}|{_STRICT_ROMAN_PAGE_PAT}|[A-Z])\.?\s*+$",
     re.IGNORECASE,
 )

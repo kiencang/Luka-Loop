@@ -34,6 +34,7 @@ from .constants import (
     _TOC_PAGE_TOKEN_RE,
     _TOC_PROSE_MENTION_RE,
     _TOC_STOP_PROSE_HEAD_RE,
+    _TOC_TABLE_HEADER_RE,
     _WEAK_TOC_HEAD_END_RE,
     _WORD_INTERNAL_BOOKMARK_RE,
     MAX_TOC_BYTES_OUT,
@@ -765,18 +766,19 @@ def _group_frags_into_visual_rows(
                         if has_dots or "   " in row_text:
                             is_right_aligned_page = True
 
-        # Left-side page number candidate (e.g. "27 STANDARDS FOR PRESERVATION", "IV PHOTO CREDITS")
+        # Left-side page number candidate (e.g. "27 STANDARDS FOR PRESERVATION", "19 “Crossing Bodies”")
         leading_page = ""
         if not trailing_page and not is_top_running_toc and not is_bare_struct and len(row_text) <= 500:
             if len(grp) >= 2:
                 first_txt = grp[0]["text"].strip()
                 tail_txt = " ".join(f["text"] for f in grp[1:]).strip()
+                tail_alpha = tail_txt.lstrip("\"'“‘«")
                 first_rel_x0 = (grp[0]["x0"] - col_left) / col_w
                 if (
                     first_rel_x0 <= 0.25
                     and _TOC_PAGE_TOKEN_RE.match(first_txt)
-                    and len(tail_txt) >= 3
-                    and tail_txt[0].isalpha()
+                    and len(tail_alpha) >= 3
+                    and tail_alpha[0].isalpha()
                 ):
                     leading_page = first_txt
             if not leading_page:
@@ -790,15 +792,101 @@ def _group_frags_into_visual_rows(
                 "y0_norm": y0_norm,
                 "y1_norm": y1_norm,
                 "x0_rel": x0_rel,
+                "x0_abs": min(f["x0"] for f in grp),
+                "x1_abs": max(f["x1"] for f in grp),
+                "y0_abs": min(f["y0"] for f in grp),
+                "y1_abs": max(f["y1"] for f in grp),
                 "col_id": col_id,
                 "max_size": max_sz,
                 "trailing_page": trailing_page,
                 "leading_page": leading_page,
+                "goto_page": 0,
                 "is_right_aligned_page": is_right_aligned_page,
                 "has_dots": has_dots,
             }
         )
     return rows
+
+
+def _find_column_gutters(
+    frags: list[dict[str, Any]],
+    page_w: float,
+    lo_frac: float,
+    hi_frac: float,
+    *,
+    min_gap: float = 6.0,
+) -> list[float]:
+    """Sweep-line interval union over horizontal fragment spans to locate exact whitespace gutters `[lo_frac, hi_frac]`."""
+    if not frags:
+        return []
+    intervals = sorted((f["x0"], f["x1"]) for f in frags)
+    cur_end = intervals[0][1]
+    lo_x = page_w * lo_frac
+    hi_x = page_w * hi_frac
+    gutters: list[float] = []
+    for x0, x1 in intervals[1:]:
+        if x0 - cur_end >= min_gap:
+            mid = 0.5 * (cur_end + x0)
+            if lo_x <= mid <= hi_x:
+                gutters.append(mid / page_w)
+        if x1 > cur_end:
+            cur_end = x1
+    return gutters
+
+
+def _attach_goto_links_to_rows(page: Any, rows: list[dict[str, Any]]) -> None:
+    """Attach forward internal PDF `LINK_GOTO` target pages onto unnumbered TOC rows (zero work on numbered TOCs)."""
+    if not rows:
+        return
+    printed_toc_cnt = sum(1 for r in rows if r.get("trailing_page") or r.get("leading_page"))
+    if printed_toc_cnt >= 4:
+        return
+    get_links = getattr(page, "get_links", None)
+    if not callable(get_links):
+        return
+    try:
+        links = get_links() or []
+    except Exception:
+        return
+    cur_pg = int(getattr(page, "number", 0) or 0) + 1
+    fwd_links: list[tuple[float, float, float, float, int]] = []
+    for lk in links:
+        # PyMuPDF LINK_GOTO == 1
+        if lk.get("kind") != 1 or "page" not in lk:
+            continue
+        t_pg = int(lk["page"]) + 1
+        if t_pg <= cur_pg + 1:
+            continue
+        frm = lk.get("from")
+        if frm is None:
+            continue
+        fwd_links.append((float(frm.x0), float(frm.y0), float(frm.x1), float(frm.y1), t_pg))
+    if len(fwd_links) < 6:
+        return
+    for r in rows:
+        if r.get("trailing_page") or r.get("leading_page"):
+            continue
+        ry0, ry1 = float(r.get("y0_abs", 0.0)), float(r.get("y1_abs", 0.0))
+        rx0, rx1 = float(r.get("x0_abs", 0.0)), float(r.get("x1_abs", 0.0))
+        ry_mid = 0.5 * (ry0 + ry1)
+        for lx0, ly0, lx1, ly1, t_pg in fwd_links:
+            if (ly0 - 2.0) <= ry_mid <= (ly1 + 2.0) and rx0 <= lx1 + 4.0 and rx1 >= lx0 - 4.0:
+                r["goto_page"] = t_pg
+                break
+
+
+def _goto_link_stats(rows: list[dict[str, Any]], *, has_heading: bool = False) -> tuple[int, list[int], bool]:
+    """Validate whether `rows` form a genuine monotonic hyperlinked unnumbered TOC."""
+    linked = [int(r["goto_page"]) for r in rows if int(r.get("goto_page") or 0) > 0]
+    if len(linked) < 8:
+        return 0, [], False
+    inc_pairs = sum(1 for a, b in zip(linked, linked[1:]) if 0 <= b - a <= 250)
+    if (inc_pairs / float(len(linked) - 1)) < 0.75:
+        return 0, [], False
+    min_span = 8 if (has_heading or len(linked) >= 12) else 20
+    if (max(linked) - min(linked)) < min_span:
+        return 0, [], False
+    return len(linked), linked, True
 
 
 def _leading_page_stats(rows: list[dict[str, Any]]) -> tuple[int, list[int], bool]:
@@ -891,66 +979,159 @@ def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
     body_frags = [f for f in frags if 0.04 <= (f["y0"] / page_h) and (f["y1"] / page_h) <= 0.97]
 
     if len(body_frags) >= 12:
-        best_split: tuple[float, float, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None = None
-        for frac in (0.42, 0.45, 0.48, 0.50, 0.52, 0.55, 0.58):
-            sx = page_w * frac
-            # Strict disjoint partition by horizontal midpoint (prevents narrow single-digit page numbers
-            # sitting right next to the gutter from being duplicated into both columns).
-            left_f: list[dict[str, Any]] = []
-            right_f: list[dict[str, Any]] = []
-            span_f: list[dict[str, Any]] = []
-            for f in body_frags:
-                x_mid = 0.5 * (f["x0"] + f["x1"])
-                if f["x1"] <= sx + 2.0 and x_mid < sx:
-                    left_f.append(f)
-                elif f["x0"] >= sx - 2.0 and x_mid >= sx:
-                    right_f.append(f)
-                else:
-                    span_f.append(f)
-            if len(left_f) < 6 or len(right_f) < 2:
+        # Try 2-column TOC split (standard y0<=0.18 header band, plus extended y0<=0.38 card-TOC top band
+        # such as glossy corporate reports with a front-matter list above 2 columns).
+        # Discover exact empty vertical gutters via sweep-line so slightly shifted recto/verso margins
+        # (e.g. FAA PHAK gutter at 0.532) are never missed by a coarse fixed grid.
+        best_split: tuple[
+            float, float, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]
+        ] | None = None
+        for top_cut in (0.18, 0.38):
+            below_frags = [f for f in body_frags if (f["y0"] / page_h) > top_cut]
+            top_band = [f for f in body_frags if (f["y0"] / page_h) <= top_cut]
+            # In standard top_cut=0.18 mode, partition ALL body_frags so col 1/2 entries sitting at y=0.04..0.18
+            # stay inside their own columns while only genuinely spanning headings go to top_span.
+            # In extended top_cut=0.38 mode, keep top_band spanning above the columns and split below_frags only.
+            part_pool = body_frags if top_cut <= 0.18 else below_frags
+            if len(part_pool) < 10:
                 continue
-            # Allow spanning top heading (e.g. "Table of Contents") plus at most 8% noise
-            non_head_span = [f for f in span_f if (f["y0"] / page_h) > 0.18]
-            if len(non_head_span) > max(2, int(len(body_frags) * 0.08)):
-                continue
-            left_rows = _group_frags_into_visual_rows(left_f, page_h=page_h, col_left=0.0, col_right=sx, col_id=1)
-            right_rows = _group_frags_into_visual_rows(right_f, page_h=page_h, col_left=sx, col_right=page_w, col_id=2)
-            l_toc = sum(1 for r in left_rows if r["trailing_page"])
-            r_toc = sum(1 for r in right_rows if r["trailing_page"])
-            gutter_w = min(f["x0"] for f in right_f) - max(f["x1"] for f in left_f)
-            lone_nums = sum(
-                1
-                for r in (left_rows + right_rows)
-                if len(r["text"]) <= 5 and not r["text"].isalpha() and any(ch.isdigit() for ch in r["text"])
-            )
-            geom_adj = (
-                -float(len(non_head_span)) * 3.0
-                - float(lone_nums) * 1.5
-                - abs(frac - 0.50) * 45.0
-                + (2.0 if gutter_w >= 8.0 else (-4.0 if gutter_w < 2.0 else 0.0))
-            )
-            score_2col: float | None = None
-            if len(right_f) >= 6 and l_toc >= 4 and r_toc >= 4:
-                score_2col = float(l_toc + r_toc) + geom_adj
-            elif l_toc >= 10 and r_toc >= 2 and len(non_head_span) == 0 and gutter_w >= 8.0:
-                # Final page of a 2-column / 2-up TOC where column 1 is full and column 2 holds the last 2-3 tail items
-                l_t_ints = [int(r["trailing_page"]) for r in left_rows if r["trailing_page"].isdigit()]
-                r_t_ints = [int(r["trailing_page"]) for r in right_rows if r["trailing_page"].isdigit()]
-                if l_t_ints and r_t_ints and max(l_t_ints) <= min(r_t_ints) + 2:
+            gutter_pool = below_frags if len(below_frags) >= 8 else part_pool
+            cand_fracs: list[float] = []
+            for gf in _find_column_gutters(gutter_pool, page_w, 0.38, 0.62, min_gap=6.0):
+                if all(abs(gf - existing) > 0.004 for existing in cand_fracs):
+                    cand_fracs.append(gf)
+            for gf in (0.42, 0.45, 0.48, 0.50, 0.52, 0.55, 0.58):
+                if all(abs(gf - existing) > 0.004 for existing in cand_fracs):
+                    cand_fracs.append(gf)
+            for frac in cand_fracs:
+                sx = page_w * frac
+                left_f: list[dict[str, Any]] = []
+                right_f: list[dict[str, Any]] = []
+                span_f: list[dict[str, Any]] = []
+                for f in part_pool:
+                    x_mid = 0.5 * (f["x0"] + f["x1"])
+                    if f["x1"] <= sx + 2.0 and x_mid < sx:
+                        left_f.append(f)
+                    elif f["x0"] >= sx - 2.0 and x_mid >= sx:
+                        right_f.append(f)
+                    else:
+                        span_f.append(f)
+                if len(left_f) < 6 or len(right_f) < 2:
+                    continue
+                non_head_span = [f for f in span_f if (f["y0"] / page_h) > top_cut]
+                if len(non_head_span) > max(2, int(len(part_pool) * 0.08)):
+                    continue
+                left_rows = _group_frags_into_visual_rows(left_f, page_h=page_h, col_left=0.0, col_right=sx, col_id=1)
+                right_rows = _group_frags_into_visual_rows(right_f, page_h=page_h, col_left=sx, col_right=page_w, col_id=2)
+                l_toc = sum(1 for r in left_rows if r["trailing_page"])
+                r_toc = sum(1 for r in right_rows if r["trailing_page"])
+                gutter_w = min(f["x0"] for f in right_f) - max(f["x1"] for f in left_f)
+                lone_nums = sum(
+                    1
+                    for r in (left_rows + right_rows)
+                    if len(r["text"]) <= 5 and not r["text"].isalpha() and any(ch.isdigit() for ch in r["text"])
+                )
+                geom_adj = (
+                    -float(len(non_head_span)) * 3.0
+                    - float(lone_nums) * 1.5
+                    - abs(frac - 0.50) * 45.0
+                    + (2.0 if gutter_w >= 8.0 else (-4.0 if gutter_w < 2.0 else 0.0))
+                    - (2.5 if top_cut > 0.18 else 0.0)
+                )
+                score_2col: float | None = None
+                if len(right_f) >= 6 and l_toc >= 4 and r_toc >= 4:
                     score_2col = float(l_toc + r_toc) + geom_adj
-            if score_2col is None and len(right_f) >= 6:
-                l_lead, l_ints, l_ok = _leading_page_stats(left_rows)
-                r_lead, r_ints, r_ok = _leading_page_stats(right_rows)
-                if l_ok and r_ok and max(l_ints) <= min(r_ints) + 5:
-                    score_2col = float(l_lead + r_lead) + geom_adj
-            if score_2col is not None and (best_split is None or score_2col > best_split[0]):
-                best_split = (score_2col, sx, left_rows, right_rows, span_f)
+                elif l_toc >= 10 and r_toc >= 2 and len(non_head_span) == 0 and gutter_w >= 8.0:
+                    l_t_ints = [int(r["trailing_page"]) for r in left_rows if r["trailing_page"].isdigit()]
+                    r_t_ints = [int(r["trailing_page"]) for r in right_rows if r["trailing_page"].isdigit()]
+                    # Also accept letter-hyphenated tail pages (e.g. FAA Appendix A-1, Glossary G-1, Index I-1)
+                    has_alpha_tail = any(
+                        "-" in r["trailing_page"] and r["trailing_page"][0].isalpha()
+                        for r in right_rows
+                        if r["trailing_page"]
+                    )
+                    if (l_t_ints and r_t_ints and max(l_t_ints) <= min(r_t_ints) + 2) or has_alpha_tail:
+                        score_2col = float(l_toc + r_toc) + geom_adj
+                if score_2col is None and len(right_f) >= 6:
+                    l_lead, l_ints, l_ok = _leading_page_stats(left_rows)
+                    r_lead, r_ints, r_ok = _leading_page_stats(right_rows)
+                    if l_ok and r_ok and max(l_ints) <= min(r_ints) + 5:
+                        score_2col = float(l_lead + r_lead) + geom_adj
+                if score_2col is not None and (best_split is None or score_2col > best_split[0]):
+                    top_span = (
+                        [f for f in span_f if (f["y0"] / page_h) <= 0.18]
+                        if top_cut <= 0.18
+                        else list(top_band) + [f for f in span_f if (f["y0"] / page_h) <= top_cut]
+                    )
+                    best_split = (score_2col, sx, left_rows, right_rows, top_span, non_head_span)
+
+        # Check for 3-column card/magazine TOC (e.g. IRENA p.7 with Ch.3 / Ch.4 / Ch.5 side-by-side below y=0.35).
+        # Run unconditionally when len(body_frags) >= 15 because a 3-column page can also spuriously satisfy a 2-col cut
+        # between col 1 and cols 2+3; requiring 3 independent monotonically progressive columns prevents false 3-col splits.
+        best_3col: tuple[
+            float, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]
+        ] | None = None
+        if len(body_frags) >= 15:
+            below3 = [f for f in body_frags if (f["y0"] / page_h) > 0.35]
+            top3 = [f for f in body_frags if (f["y0"] / page_h) <= 0.35]
+            g1s = _find_column_gutters(below3, page_w, 0.28, 0.44, min_gap=6.0)
+            g2s = _find_column_gutters(below3, page_w, 0.56, 0.72, min_gap=6.0)
+            for f1 in g1s[:3]:
+                for f2 in g2s[:3]:
+                    if (f2 - f1) < 0.20:
+                        continue
+                    sx1, sx2 = page_w * f1, page_w * f2
+                    c1_f, c2_f, c3_f, sp3_f = [], [], [], []
+                    for f in below3:
+                        xm = 0.5 * (f["x0"] + f["x1"])
+                        if f["x1"] <= sx1 + 2.0 and xm < sx1:
+                            c1_f.append(f)
+                        elif f["x0"] >= sx1 - 2.0 and f["x1"] <= sx2 + 2.0 and sx1 <= xm < sx2:
+                            c2_f.append(f)
+                        elif f["x0"] >= sx2 - 2.0 and xm >= sx2:
+                            c3_f.append(f)
+                        else:
+                            sp3_f.append(f)
+                    if min(len(c1_f), len(c2_f), len(c3_f)) < 4:
+                        continue
+                    if len(sp3_f) > max(2, int(len(below3) * 0.06)):
+                        continue
+                    r1 = _group_frags_into_visual_rows(c1_f, page_h=page_h, col_left=0.0, col_right=sx1, col_id=1)
+                    r2 = _group_frags_into_visual_rows(c2_f, page_h=page_h, col_left=sx1, col_right=sx2, col_id=2)
+                    r3 = _group_frags_into_visual_rows(c3_f, page_h=page_h, col_left=sx2, col_right=page_w, col_id=3)
+                    t1 = [int(r["trailing_page"]) for r in r1 if r["trailing_page"].isdigit()]
+                    t2 = [int(r["trailing_page"]) for r in r2 if r["trailing_page"].isdigit()]
+                    t3 = [int(r["trailing_page"]) for r in r3 if r["trailing_page"].isdigit()]
+                    if len(t1) >= 3 and len(t2) >= 3 and len(t3) >= 3:
+                        if max(t1) <= min(t2) + 5 and max(t2) <= min(t3) + 5:
+                            sc3 = float(len(t1) + len(t2) + len(t3)) - float(len(sp3_f)) * 3.0
+                            if best_3col is None or sc3 > best_3col[0]:
+                                best_3col = (sc3, r1, r2, r3, top3, sp3_f)
+
+        if best_3col is not None:
+            _, r1, r2, r3, top3, sp3_f = best_3col
+            out_rows: list[dict[str, Any]] = []
+            if header_frags or top3:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(header_frags + top3, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+                )
+            out_rows.extend(r1)
+            out_rows.extend(r2)
+            out_rows.extend(r3)
+            if sp3_f:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(sp3_f, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+                )
+            if footer_frags:
+                out_rows.extend(
+                    _group_frags_into_visual_rows(footer_frags, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+                )
+            _attach_goto_links_to_rows(page, out_rows)
+            return out_rows
 
         if best_split is not None:
-            _, _, left_rows, right_rows, span_f = best_split
-            top_span = [f for f in span_f if (f["y0"] / page_h) <= 0.18]
-            other_span = [f for f in span_f if (f["y0"] / page_h) > 0.18]
-            out_rows: list[dict[str, Any]] = []
+            _, _, left_rows, right_rows, top_span, other_span = best_split
+            out_rows = []
             if header_frags or top_span:
                 out_rows.extend(
                     _group_frags_into_visual_rows(header_frags + top_span, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
@@ -965,27 +1146,71 @@ def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
                 out_rows.extend(
                     _group_frags_into_visual_rows(footer_frags, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
                 )
+            _attach_goto_links_to_rows(page, out_rows)
             return out_rows
 
-    return _group_frags_into_visual_rows(frags, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+        # Landscape 2-up facing-page spread where ONLY ONE half is a TOC page and the facing half is
+        # Copyright / Acknowledgments / Preface prose (e.g. Museum Multiplicities 964x709 p.4-5).
+        if page_w >= page_h * 1.15:
+            spread_gutters = _find_column_gutters(body_frags, page_w, 0.45, 0.55, min_gap=12.0)
+            for frac in (spread_gutters[:2] or [0.50]):
+                sx = page_w * frac
+                lf = [f for f in body_frags if f["x1"] <= sx + 2.0 and 0.5 * (f["x0"] + f["x1"]) < sx]
+                rf = [f for f in body_frags if f["x0"] >= sx - 2.0 and 0.5 * (f["x0"] + f["x1"]) >= sx]
+                sf = [f for f in body_frags if f not in lf and f not in rf]
+                if len(lf) < 4 or len(rf) < 4 or len(sf) > max(2, int(len(body_frags) * 0.04)):
+                    continue
+                if (min(f["x0"] for f in rf) - max(f["x1"] for f in lf)) < 12.0:
+                    continue
+                lr = _group_frags_into_visual_rows(lf, page_h=page_h, col_left=0.0, col_right=sx, col_id=1)
+                rr = _group_frags_into_visual_rows(rf, page_h=page_h, col_left=sx, col_right=page_w, col_id=2)
+                half_has_toc = any(
+                    (
+                        sum(1 for r in hr if r["trailing_page"]) >= 4
+                        or _leading_page_stats(hr)[2]
+                        or any(len(r["text"]) <= 65 and _TOC_HEADING_RE.search(r["text"]) for r in hr[:5])
+                    )
+                    for hr in (lr, rr)
+                )
+                if half_has_toc:
+                    out_rows = []
+                    if header_frags:
+                        out_rows.extend(
+                            _group_frags_into_visual_rows(header_frags, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+                        )
+                    out_rows.extend(lr)
+                    out_rows.extend(rr)
+                    if sf:
+                        out_rows.extend(
+                            _group_frags_into_visual_rows(sf, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+                        )
+                    if footer_frags:
+                        out_rows.extend(
+                            _group_frags_into_visual_rows(footer_frags, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+                        )
+                    _attach_goto_links_to_rows(page, out_rows)
+                    return out_rows
+
+    out_rows = _group_frags_into_visual_rows(frags, page_h=page_h, col_left=0.0, col_right=page_w, col_id=0)
+    _attach_goto_links_to_rows(page, out_rows)
+    return out_rows
 
 
-def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
-    """Score how strongly a PDF page looks like a printed Table of Contents using visual horizontal rows."""
-    rows = _extract_visual_rows(page)
+def _score_row_subset(rows: list[dict[str, Any]], median_sz: float) -> tuple[float, int, bool, list[int]]:
+    """Score a single visual-row sequence (whole page or one half of a 2-up facing spread)."""
     if not rows:
         return 0.0, 0, False, []
 
-    row_sizes = sorted(float(r["max_size"]) for r in rows if r["max_size"] > 0)
-    median_sz = row_sizes[len(row_sizes) // 2] if row_sizes else 10.0
-
     # Detect genuine Contents / Table of Contents headings:
     # - Standard top band (y0 <= 0.35) OR dropped chapter-style display title in rows[:3] (y0 <= 0.60, >= 13pt)
+    # - Front-of-book "Index" ONLY when paired with a TOC table column header (e.g. "Sl. Chapter/s ... Page No.")
     # - Exclude tiny running headers carrying a page number (e.g. "Contents 7" at y0=0.039, 9pt on ILO p.9)
     has_heading = False
+    has_index_word = False
+    has_toc_table_hdr = False
     for idx_r, r in enumerate(rows[:6]):
         txt = r["text"]
-        if len(txt) > 65:
+        if len(txt) > 85:
             continue
         in_heading_zone = (r["y0_norm"] <= 0.35) or (
             idx_r <= 2 and r["y0_norm"] <= 0.60 and r["max_size"] >= 13.0 and not r["trailing_page"]
@@ -999,18 +1224,23 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
         )
         if is_tiny_running_hdr:
             continue
-        stripped_t = _LEADING_BULLET_RE.sub("", txt)
-        if (
+        stripped_t = _LEADING_BULLET_RE.sub("", txt).strip()
+        if len(stripped_t) <= 65 and (
             _TOC_HEADING_RE.search(stripped_t)
             and not _TOC_PROSE_MENTION_RE.search(txt)
             and not _NON_TOC_LIST_RE.search(stripped_t)
         ):
             has_heading = True
             break
+        if stripped_t.lower() == "index":
+            has_index_word = True
+        if _TOC_TABLE_HEADER_RE.search(stripped_t):
+            has_toc_table_hdr = True
+    if not has_heading and has_index_word and has_toc_table_hdr:
+        has_heading = True
 
-    # Penalize List of Figures / Tables / Illustrations / Errata / Revision History ONLY when it is the page heading
-    # (within top 5 rows y <= 0.35 so dropped LaTeX/Bookdown headings are caught, no trailing page,
-    # and no Contents heading above it) — never penalize a Contents entry pointing to "List of figures ... xi".
+    # Penalize List of Figures / Tables / Illustrations / Graphs / Errata / Revision History ONLY when it is the page
+    # heading (within top 5 rows y <= 0.35, no trailing page, and no Contents heading above it).
     is_non_toc_list = False
     has_stop_prose_head = False
     if not has_heading:
@@ -1046,14 +1276,24 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
 
     toc_lines = right_toc_lines + weak_toc_lines
 
-    # Left-side page-number TOC support (e.g. USNPS "60 INTERIOR SPACES"): used when trailing-page rows are absent/few
-    # and rows pass strict monotonic multi-page spread validation (blocking 1, 2, 3... enumerations and year lists).
+    # Left-side page-number TOC support (e.g. USNPS, Museum Multiplicities) and hyperlinked unnumbered TOC support
+    # (e.g. KeysToRome "Table of Content" with monotonic internal LINK_GOTO targets).
     lead_cnt, lead_ints, lead_ok = _leading_page_stats(rows)
     use_leading = lead_ok and lead_cnt > max(3, toc_lines * 2)
+    goto_cnt, goto_ints, goto_ok = (0, [], False)
+    use_goto = False
+    if not use_leading and toc_lines < 4 and long_prose_lines < 4:
+        goto_cnt, goto_ints, goto_ok = _goto_link_stats(rows, has_heading=has_heading)
+        use_goto = goto_ok
+
     if use_leading:
         effective_ints = lead_ints
         effective_lines = lead_cnt
         effective_strong_lines = lead_cnt
+    elif use_goto:
+        effective_ints = goto_ints
+        effective_lines = goto_cnt
+        effective_strong_lines = goto_cnt
     else:
         effective_ints = trailing_ints
         effective_lines = toc_lines
@@ -1065,6 +1305,8 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
         score += 6.0
     if use_leading:
         score += min(lead_cnt, 25) * 0.90
+    elif use_goto:
+        score += min(goto_cnt, 25) * 0.85
     else:
         score += min(right_toc_lines, 25) * 0.95
         score += min(weak_toc_lines, 25) * 0.45
@@ -1089,6 +1331,33 @@ def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
     elif long_prose_lines >= 12 and long_prose_lines >= effective_lines * 3 and dotted_lines < 3 and not has_heading:
         score -= 8.0
     return score, effective_lines, has_heading, effective_ints
+
+
+def _score_toc_page_visual(page: Any) -> tuple[float, int, bool, list[int]]:
+    """Score how strongly a PDF page looks like a printed Table of Contents using visual horizontal rows."""
+    rows = _extract_visual_rows(page)
+    if not rows:
+        return 0.0, 0, False, []
+
+    row_sizes = sorted(float(r["max_size"]) for r in rows if r["max_size"] > 0)
+    median_sz = row_sizes[len(row_sizes) // 2] if row_sizes else 10.0
+
+    whole = _score_row_subset(rows, median_sz)
+
+    # On landscape 2-up facing-page spreads (width >= 1.15 * height), when one facing page is TOC and the other
+    # is Copyright / Acknowledgments prose, score each half independently so facing-page prose cannot poison the TOC.
+    rect = page.rect
+    if float(rect.width) >= float(rect.height) * 1.15:
+        col1 = [r for r in rows if int(r.get("col_id", 0)) == 1]
+        col2 = [r for r in rows if int(r.get("col_id", 0)) == 2]
+        if col1 and col2:
+            s1 = _score_row_subset(col1, median_sz)
+            s2 = _score_row_subset(col2, median_sz)
+            if (s1[0] >= 5.5 or (s1[2] and s1[1] >= 3)) and s2[0] <= 1.0:
+                return s1
+            if (s2[0] >= 5.5 or (s2[2] and s2[1] >= 3)) and s1[0] <= 1.0:
+                return s2
+    return whole
 
 
 def _score_toc_page(text: str) -> tuple[float, int, bool]:
@@ -1188,6 +1457,12 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
             if c_ints:
                 head_s = sorted(c_ints[:3])
                 c_open = head_s[len(head_s) // 2]
+            continues_past_max = bool(
+                last_max_int is not None
+                and c_ints
+                and max(c_ints) > last_max_int
+                and (sum(1 for x in c_ints if x >= (last_max_int - 2)) / float(len(c_ints))) >= 0.40
+            )
             if (
                 last_max_int is not None
                 and last_max_int >= 40
@@ -1195,6 +1470,7 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
                 and c_open <= 20
                 and c_open < (last_max_int - 25)
                 and (sum(1 for x in c_ints[:5] if x < (last_max_int - 25)) / float(len(c_ints[:5]))) >= 0.60
+                and not continues_past_max
                 and not c_head
             ):
                 break
@@ -1269,17 +1545,22 @@ def _check_toc_page_coverage(doc: Any, toc_pages: list[int], total_pages: int) -
     """Warn if detected numeric printed TOC stops suspiciously early (<60% of book), suggesting truncated TOC."""
     if not toc_pages or total_pages < 80 or max(toc_pages) >= total_pages:
         return None
+    is_spread = any(
+        1 <= p <= total_pages and float(doc[p - 1].rect.width) >= float(doc[p - 1].rect.height) * 1.15
+        for p in toc_pages
+    )
+    eff_total = (total_pages * 2) if is_spread else total_pages
     valid_ints: list[int] = []
     for p in toc_pages:
         if 1 <= p <= total_pages:
             _, _, _, ints = _score_toc_page_visual(doc[p - 1])
-            valid_ints.extend(x for x in ints if 1 <= x <= total_pages + 30)
+            valid_ints.extend(x for x in ints if 1 <= x <= eff_total + 30)
     if len(valid_ints) < 5:
         return None
     max_toc_int = max(valid_ints)
     if max_toc_int < 10:
         return None
-    cov_ratio = max_toc_int / float(total_pages)
+    cov_ratio = max_toc_int / float(eff_total)
     if cov_ratio >= MIN_TOC_COVERAGE_RATIO:
         return None
     return {
@@ -1306,6 +1587,8 @@ def _extract_bounded_pages_text(
             continue
         rows = _extract_visual_rows(doc[p - 1])
         if rows:
+            printed_cnt = sum(1 for r in rows if r.get("trailing_page") or r.get("leading_page"))
+            _, _, use_goto_labels = _goto_link_stats(rows, has_heading=True) if printed_cnt < 4 else (0, [], False)
             # Compute base left margin per column from TOC-like rows so genuine visual hierarchy indentation
             # (0 / 2 / 4 spaces) is preserved for AI level discrimination without indenting centered headings.
             base_x0_by_col: dict[int, float] = {}
@@ -1313,7 +1596,12 @@ def _extract_bounded_pages_text(
                 col_xs = sorted(
                     float(r.get("x0_rel", 0.0))
                     for r in rows
-                    if int(r.get("col_id", 0)) == cid and (r.get("trailing_page") or r.get("leading_page"))
+                    if int(r.get("col_id", 0)) == cid
+                    and (
+                        r.get("trailing_page")
+                        or r.get("leading_page")
+                        or (use_goto_labels and int(r.get("goto_page") or 0) > 0)
+                    )
                 )
                 if len(col_xs) >= 3:
                     base_x0_by_col[cid] = col_xs[max(0, len(col_xs) // 10)]
@@ -1326,18 +1614,19 @@ def _extract_bounded_pages_text(
                 if not cleaned:
                     continue
                 cid = int(r.get("col_id", 0))
+                has_goto = use_goto_labels and int(r.get("goto_page") or 0) > 0
+                is_toc_row = bool(r.get("trailing_page") or r.get("leading_page") or has_goto)
                 indent = ""
-                if (
-                    cid in base_x0_by_col
-                    and float(r.get("y1_norm", 0.5)) <= 0.94
-                    and (r.get("trailing_page") or r.get("leading_page"))
-                ):
+                if cid in base_x0_by_col and float(r.get("y1_norm", 0.5)) <= 0.94 and is_toc_row:
                     dx = float(r.get("x0_rel", 0.0)) - base_x0_by_col[cid]
                     if 0.018 <= dx < 0.060:
                         indent = "  "
                     elif 0.060 <= dx < 0.30:
                         indent = "    "
-                out_lines.append(f"{indent}{cleaned}")
+                if has_goto and not r.get("trailing_page") and not r.get("leading_page"):
+                    out_lines.append(f"{indent}{cleaned}   [pdf p.{int(r['goto_page'])}]")
+                else:
+                    out_lines.append(f"{indent}{cleaned}")
             # Collapse long dotted leaders ("......." / ". . . .") linearly to save ~40-50% TOC tokens cleanly
             text = "\n".join(out_lines)
         else:
