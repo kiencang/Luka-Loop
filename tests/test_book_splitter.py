@@ -2104,6 +2104,249 @@ class TestBookSplitter(unittest.TestCase):
             bs.resolve_split(pdf, spec, repo_root=self.root)
         self.assertIn("safety limit", str(ctx.exception))
 
+    def test_printed_toc_openstax_chapter_labels_left_nums_narrow_2col_dropped_head_and_listof(self) -> None:
+        # 1. OpenStax-style continuation starting with bare "CHAPTER 7" must NOT cut TOC early,
+        #    while true Chapter-1 mini-TOC reset still stops; dropped mid-page "Table of Contents" gets has_heading=True,
+        #    and LaTeX-kerned "Listof Figures" stops TOC cleanly.
+        pdf1 = self.root / "input" / "toc_openstax_and_listof.pdf"
+        doc1 = pymupdf.open()
+        _add_text_page(doc1, heading="Cover")
+        # p.2: Dropped display "Table of Contents" at y0 ~ 0.45 (UIUC/Robotics pattern) + indented sub-entries
+        p2 = doc1.new_page(width=595, height=842)
+        p2.insert_text((60, 380), "Table of Contents", fontsize=22.0, fontname="hebo")
+        p2.insert_text((60, 430), "Chapter 1 Overview", fontsize=11.0, fontname="hebo")
+        p2.insert_text((480, 430), "1", fontsize=11.0)
+        p2.insert_text((78, 452), "1.1 Background", fontsize=10.0)
+        p2.insert_text((480, 452), "12", fontsize=10.0)
+        p2.insert_text((60, 476), "Chapter 2 Methods", fontsize=11.0, fontname="hebo")
+        p2.insert_text((480, 476), "45", fontsize=11.0)
+        p2.insert_text((60, 500), "Chapter 6 Systems", fontsize=11.0, fontname="hebo")
+        p2.insert_text((480, 500), "210", fontsize=11.0)
+        # p.3: Continuation opening with bare "CHAPTER 7" (must NOT look like page 7!)
+        p3 = doc1.new_page(width=595, height=842)
+        p3.insert_text((60, 80), "CHAPTER 7", fontsize=11.0, fontname="hebo")
+        p3.insert_text((60, 102), "Axial Skeleton", fontsize=11.0)
+        p3.insert_text((480, 102), "235", fontsize=11.0)
+        p3.insert_text((78, 124), "7.1 Divisions of the Skeletal System", fontsize=10.0)
+        p3.insert_text((480, 124), "236", fontsize=10.0)
+        p3.insert_text((60, 148), "CHAPTER 8", fontsize=11.0, fontname="hebo")
+        p3.insert_text((60, 170), "Appendicular Skeleton", fontsize=11.0)
+        p3.insert_text((480, 170), "283", fontsize=11.0)
+        p3.insert_text((60, 194), "Index", fontsize=11.0)
+        p3.insert_text((480, 194), "410", fontsize=11.0)
+        # p.4: Blank page + p.5: LaTeX-kerned "Listof Figures" (Bookdown pattern) -> MUST NOT enter toc_pages!
+        doc1.new_page(width=595, height=842)
+        p5 = doc1.new_page(width=595, height=842)
+        p5.insert_text((60, 220), "Listof Figures", fontsize=16.0, fontname="hebo")
+        for i in range(6):
+            p5.insert_text((60, 260 + i * 22), f"2.{i + 1} Sample figure caption .......... {15 + i * 12}", fontsize=10.0)
+        for pno in range(6, 20):
+            _add_text_page(doc1, heading=f"Body {pno}", footer=str(pno))
+        doc1.save(str(pdf1))
+        sc2, _, h2, _ = bs.toc._score_toc_page_visual(doc1[1])
+        self.assertTrue(h2)
+        self.assertGreater(sc2, 8.0)
+        doc1.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info1 = bs.inspect_book(pdf1, repo_root=self.root)
+        self.assertEqual(info1["toc_pages"], [2, 3])
+        # Verify visual indentation preserved on sub-entry "1.1 Background"
+        self.assertIn("\n  1.1 Background", info1["toc_pages_text"][0]["text"])
+
+        # 2. Left-side page numbers in 2-column TOC (USNPS pattern) split cleanly & score high,
+        #    while consecutive 1..25 author affiliations (CERN p.2 pattern) are rejected!
+        pdf2 = self.root / "input" / "toc_left_2col_and_affil.pdf"
+        doc2 = pymupdf.open()
+        # p.1: 2-column consecutive 1..24 & 25..48 author affiliations (CERN p.2 pattern — NOT a left-numbered TOC!)
+        pa = doc2.new_page(width=595, height=842)
+        for i in range(1, 25):
+            pa.insert_text((45, 70 + i * 22), f"{i} University Institute of Physics, Geneva", fontsize=8.5)
+            pa.insert_text((310, 70 + i * 22), f"{i + 24} National Laboratory of Research, Zurich", fontsize=8.5)
+        # p.2: True 2-column left-page-numbered TOC starting near top margin y0=0.065 (USNPS + UNDP narrow margin)
+        pt = doc2.new_page(width=595, height=842)
+        pt.insert_text((50, 22), "Contents", fontsize=14.0, fontname="hebo")
+        left_items = [
+            (60, "INTERIOR SPACES"), (63, "BUILDING SITE"), (66, "SETTING"),
+            (69, "CODE-REQUIRED WORK"), (72, "RESILIENCE"), (75, "REHABILITATION"),
+        ]
+        right_items = [
+            (110, "Entrances and Porches"), (113, "Storefronts"), (117, "Curtain Walls"),
+            (121, "Structural Systems"), (125, "Mechanical Systems"), (137, "BUILDING SITE"),
+        ]
+        for idx, (pg_n, title_s) in enumerate(left_items):
+            pt.insert_text((40, 56 + idx * 24), f"{pg_n} {title_s}", fontsize=9.5)
+        for idx, (pg_n, title_s) in enumerate(right_items):
+            pt.insert_text((320, 56 + idx * 24), f"{pg_n} {title_s}", fontsize=9.5)
+        for pno in range(3, 20):
+            _add_text_page(doc2, heading=f"Body {pno}", footer=str(pno))
+        doc2.save(str(pdf2))
+        sc_affil, _, _, _ = bs.toc._score_toc_page_visual(doc2[0])
+        sc_left, n_left, h_left, ints_left = bs.toc._score_toc_page_visual(doc2[1])
+        self.assertLess(sc_affil, 5.0)
+        self.assertTrue(h_left)
+        self.assertGreaterEqual(n_left, 12)
+        self.assertGreater(sc_left, 15.0)
+        self.assertEqual(ints_left[0], 60)
+        self.assertEqual(ints_left[-1], 137)
+        doc2.close()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            info2 = bs.inspect_book(pdf2, repo_root=self.root)
+        self.assertEqual(info2["toc_pages"], [2])
+        txt2 = info2["toc_pages_text"][0]["text"]
+        # Left column entries must appear cleanly BEFORE right column entries (zero cross-column merging at y0=0.066!)
+        self.assertLess(txt2.index("60 INTERIOR SPACES"), txt2.index("110 Entrances and Porches"))
+        self.assertNotIn("60 INTERIOR SPACES   110", txt2)
+
+        # 3. Rotated 90° 2-up landscape TOC (LaValle pattern) + asymmetric 2-item tail wrap +
+        #    narrow center gutter with right-col numbering labels & single-digit page numbers (UNDP p.12-13 pattern).
+        pdf3 = self.root / "input" / "toc_rotated_and_narrow_gutter.pdf"
+        doc3 = pymupdf.open()
+        # p.1: Rotated 90° 2-up TOC (unrotated 595x842 rotated 90° -> display 842x595; text drawn rotated 90° CCW)
+        pr = doc3.new_page(width=595, height=842)
+        pr.insert_text((60, 800), "Contents", fontsize=16.0, fontname="hebo", rotate=90)
+        for i in range(10):
+            # Left page (display x ~ 40..380, y ~ 110 + i*30) -> unrotated (x = y, y = 842 - disp_x)
+            disp_y = 110 + i * 32
+            pr.insert_text((disp_y, 800), f"Chapter {i + 1} Left Topic", fontsize=10.0, rotate=90)
+            pr.insert_text((disp_y, 470), str(10 + i * 25), fontsize=10.0, rotate=90)
+        for i in range(2):
+            # Right page tail (only 2 items at display x ~ 450..790) -> must still split cleanly!
+            disp_y = 110 + i * 32
+            pr.insert_text((disp_y, 380), f"Chapter {11 + i} Tail Topic", fontsize=10.0, rotate=90)
+            pr.insert_text((disp_y, 60), str(300 + i * 20), fontsize=10.0, rotate=90)
+        pr.set_rotation(90)
+        # p.2: 2-col TOC with single-digit left page numbers near center (x=301) and right-col numbering (x=316)
+        pg_gut = doc3.new_page(width=612, height=792)
+        for i in range(8):
+            yy = 70 + i * 28
+            pg_gut.insert_text((50, yy), f"1.{i + 1} Left Entry Alpha", fontsize=9.5)
+            pg_gut.insert_text((299, yy), str(i + 2), fontsize=9.5)
+            pg_gut.insert_text((316, yy), f"4.{i + 1}", fontsize=9.5)
+            pg_gut.insert_text((352, yy), "Right Entry Beta", fontsize=9.5)
+            pg_gut.insert_text((560, yy), str(120 + i * 10), fontsize=9.5)
+        doc3.save(str(pdf3))
+        sc_r, n_r, h_r, ints_r = bs.toc._score_toc_page_visual(doc3[0])
+        self.assertTrue(h_r)
+        self.assertEqual(n_r, 12)
+        self.assertGreater(sc_r, 15.0)
+        self.assertEqual(ints_r, [10 + i * 25 for i in range(10)] + [300, 320])
+        rows_gut = bs.toc._extract_visual_rows(doc3[1])
+        col1_texts = [r["text"] for r in rows_gut if r["col_id"] == 1]
+        col2_texts = [r["text"] for r in rows_gut if r["col_id"] == 2]
+        self.assertEqual(len(col1_texts), 8)
+        self.assertEqual(len(col2_texts), 8)
+        self.assertTrue(all(t.startswith("4.") for t in col2_texts))
+        self.assertFalse(any("4.1" in t for t in col1_texts))
+        doc3.close()
+
+    def test_toc_coverage_warning_and_suspicious_long_chapter_visual_check_guard(self) -> None:
+        # Build a 260-page book (6 front pages + 254 body pages) where printed TOC on p.3 only lists pages up to 45
+        # (simulating an exotic truncated TOC) so BOTH InspectBook (`toc_coverage_warning`) AND ResolveSplit
+        # (`needs_toc_visual_check`, `suspicious_long_chapters`, `needs_confirmation`) fire reliably.
+        pdf = self.root / "input" / "truncated_toc_260p.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Cover")
+        _add_text_page(doc, heading="Copyright")
+        toc_p = doc.new_page(width=595, height=842)
+        toc_p.insert_text((60, 70), "Contents", fontsize=18.0, fontname="hebo")
+        toc_rows = [
+            ("Chapter 1 Foundations", "1"),
+            ("Chapter 2 Signal Analysis", "15"),
+            ("Chapter 3 Linear Systems", "30"),
+            ("Chapter 4 Feedback Loops", "40"),
+            ("Chapter 5 Control Design", "45"),
+        ]
+        for idx, (label, pg_s) in enumerate(toc_rows):
+            toc_p.insert_text((60, 120 + idx * 24), f"{label} ............................ {pg_s}", fontsize=11.0)
+        for _ in range(3):
+            _add_text_page(doc, heading="Preface")
+
+        # Body pages 7..260 (printed 1..254)
+        opener_map = {
+            1: "Chapter 1 Foundations",
+            15: "Chapter 2 Signal Analysis",
+            30: "Chapter 3 Linear Systems",
+            40: "Chapter 4 Feedback Loops",
+            45: "Chapter 5 Control Design",
+            120: "Chapter 6 Hidden Truncated Chapter",
+            190: "Chapter 7 Another Missed Chapter",
+        }
+        for pr_p in range(1, 255):
+            if pr_p in opener_map:
+                _add_text_page(doc, heading=opener_map[pr_p], heading_size=18.0, footer=str(pr_p))
+            else:
+                _add_text_page(doc, body=f"Body text content for page {pr_p}.", footer=str(pr_p))
+        doc.save(str(pdf))
+        doc.close()
+
+        # 1. InspectBook (Tier 1) must emit `toc_coverage_warning` (45 / 260 = 17.3% < 60%)
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = bs.inspect_book(pdf, repo_root=self.root)
+        self.assertEqual(info["tier"], "tier1_printed_toc")
+        self.assertIn("toc_coverage_warning", info)
+        self.assertEqual(info["toc_coverage_warning"]["max_toc_printed_page"], 45)
+        self.assertLess(info["toc_coverage_warning"]["coverage_ratio"], 0.60)
+        self.assertEqual(info["toc_coverage_warning"]["next_unscanned_page"], 4)
+
+        # 2. ResolveSplit with truncated entries (stopping at p.45) -> Ch.5 spans 210p (80.8% > 35% & > 200p)
+        #    MUST fire `needs_toc_visual_check=True`, `needs_confirmation=True`, `suspicious_long_chapters`
+        trunc_entries = [
+            {"label": "Chapter 1", "title": "Foundations", "printed_page": 1, "level": 1},
+            {"label": "Chapter 2", "title": "Signal Analysis", "printed_page": 15, "level": 1},
+            {"label": "Chapter 3", "title": "Linear Systems", "printed_page": 30, "level": 1},
+            {"label": "Chapter 4", "title": "Feedback Loops", "printed_page": 40, "level": 1},
+            {"label": "Chapter 5", "title": "Control Design", "printed_page": 45, "level": 1},
+        ]
+        spec_trunc = self.root / "work" / "trunc_toc.json"
+        spec_trunc.write_text(json.dumps({"toc_pages": [3], "entries": trunc_entries}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_trunc = bs.resolve_split(pdf, spec_trunc, repo_root=self.root)
+        self.assertTrue(res_trunc["needs_toc_visual_check"])
+        self.assertTrue(res_trunc["needs_confirmation"])
+        self.assertEqual(len(res_trunc["suspicious_long_chapters"]), 1)
+        self.assertEqual(res_trunc["suspicious_long_chapters"][0]["reason"], "trailing_last_chapter")
+        self.assertGreater(res_trunc["suspicious_long_chapters"][0]["pages"], 200)
+
+        # 3. ResolveSplit missing leading chapters (starting at p.120) -> leading front-matter gap > 35%
+        lead_entries = [
+            {"label": "Chapter 6", "title": "Hidden Truncated Chapter", "printed_page": 120, "level": 1},
+            {"label": "Chapter 7", "title": "Another Missed Chapter", "printed_page": 190, "level": 1},
+        ]
+        spec_lead = self.root / "work" / "lead_gap_toc.json"
+        spec_lead.write_text(json.dumps({"toc_pages": [3], "entries": lead_entries}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_lead = bs.resolve_split(pdf, spec_lead, repo_root=self.root)
+        self.assertTrue(res_lead["needs_toc_visual_check"])
+        self.assertTrue(res_lead["needs_confirmation"])
+        self.assertTrue(any(c["reason"] == "leading_front_matter_gap" for c in res_lead["suspicious_long_chapters"]))
+
+        # 3b. ResolveSplit missing an interior chapter (Ch.6 omitted) -> Ch.5 spans 145p (55.8% > 35%, <= 200p)
+        mid_entries = trunc_entries + [
+            {"label": "Chapter 7", "title": "Another Missed Chapter", "printed_page": 190, "level": 1},
+        ]
+        spec_mid = self.root / "work" / "mid_gap_toc.json"
+        spec_mid.write_text(json.dumps({"toc_pages": [3], "entries": mid_entries}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_mid = bs.resolve_split(pdf, spec_mid, repo_root=self.root)
+        self.assertTrue(res_mid["needs_toc_visual_check"])
+        self.assertTrue(res_mid["needs_confirmation"])
+        self.assertTrue(any(c["reason"] == "oversized_chapter" for c in res_mid["suspicious_long_chapters"]))
+
+        # 4. ResolveSplit with ALL chapters present (max chapter ~75p = 28.8% <= 35% and <= 200p) -> CLEAN!
+        full_entries = trunc_entries + [
+            {"label": "Chapter 6", "title": "Hidden Truncated Chapter", "printed_page": 120, "level": 1},
+            {"label": "Chapter 7", "title": "Another Missed Chapter", "printed_page": 190, "level": 1},
+        ]
+        spec_full = self.root / "work" / "full_toc.json"
+        spec_full.write_text(json.dumps({"toc_pages": [3], "entries": full_entries}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_full = bs.resolve_split(pdf, spec_full, repo_root=self.root)
+        self.assertFalse(res_full["needs_toc_visual_check"])
+        self.assertFalse(res_full["needs_confirmation"])
+        self.assertEqual(res_full["suspicious_long_chapters"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

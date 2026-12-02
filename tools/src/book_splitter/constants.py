@@ -11,6 +11,10 @@ MAX_SPLIT_PAGES = 3000  # safety ceiling for book splitting (0 disables in Pytho
 DEFAULT_MAX_CHAPTER_PAGES = 100
 DEFAULT_MIN_CHAPTER_PAGES = 5  # merge <5p fragments into same-role neighbors on books >= 30p
 MIN_PAGES_FOR_TINY_MERGE = 30
+SUSPICIOUS_CHAPTER_PAGES = 200  # trigger Agent visual TOC check if any resolved chapter/gap > 200 pages
+SUSPICIOUS_CHAPTER_RATIO = 0.35  # trigger Agent visual TOC check if any resolved chapter/gap > 35% of book
+MIN_PAGES_FOR_RATIO_GUARD = 60  # skip >35% ratio trigger on tiny <60p booklets with 2-3 natural parts
+MIN_TOC_COVERAGE_RATIO = 0.60  # warn in Tier-1 InspectBook if numeric TOC max page < 60% of total pages
 SCAN_SAMPLE_COUNT = 20
 MIN_TEXT_CHARS_PER_PAGE = 30
 MIN_TEXT_PAGE_RATIO = 0.25
@@ -49,7 +53,7 @@ _TOC_HEADING_RE = re.compile(
 )
 _TOC_PROSE_MENTION_RE = re.compile(r"\bthe\s+contents\s+of\b", re.IGNORECASE)
 _NON_TOC_LIST_RE = re.compile(
-    r"(?:^|\b)(?:list\s+of\s+(?:figures(?:\s+and\s+tables)?|tables(?:\s+and\s+figures)?|"
+    r"(?:^|\b)(?:(?:list\s*of|table\s+of)\s+(?:figures(?:\s+and\s+tables)?|tables(?:\s+and\s+figures)?|"
     r"illustrations|abbreviations|symbols|acronyms|boxes|maps|plates|charts|"
     r"examples|algorithms|(?:code\s+)?listings|changes)|"
     r"errata|change\s+log|revision\s+history|document\s+history|record\s+of\s+changes|summary\s+of\s+changes|"
@@ -73,6 +77,20 @@ _TOC_PAGE_TOKEN_RE = re.compile(
 _TOC_LINE_TRAILING_PAGE_RE = re.compile(
     r"^(?P<head>.{3,}?)(?:(?<![.·\-–—_\ufffd])[.·\-–—_\ufffd]{2,}+|(?<!\s)\s++)\s*+"
     rf"(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}|\d{{1,2}}-\d{{1,3}})[ \t]*+$",
+    re.IGNORECASE,
+)
+_TOC_LINE_LEADING_PAGE_RE = re.compile(
+    rf"^(?P<page>\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT})\s++(?P<tail>[A-Za-zÀ-Ỹ][^\n]{{2,}})$",
+    re.IGNORECASE,
+)
+_BARE_TOC_STRUCTURAL_LABEL_RE = re.compile(
+    rf"^(?:chapter|ch\.|part|unit|section|book|module|lesson|appendix|annex|volume|vol\.|phần|chương)"
+    rf"\s++(?:\d{{1,3}}|{_STRICT_ROMAN_PAGE_PAT}|[A-Z])\.?\s*+$",
+    re.IGNORECASE,
+)
+_RUNNING_TOC_HEADER_RE = re.compile(
+    rf"^(?:(?:\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT})\s++(?:table\s+of\s+)?contents|"
+    rf"(?:table\s+of\s+)?contents\s++(?:\d{{1,4}}|{_STRICT_ROMAN_PAGE_PAT}))$",
     re.IGNORECASE,
 )
 _MONTH_YEAR_TAIL_RE = re.compile(
@@ -305,3 +323,35 @@ def _avg_entry_page_gap(entries: list[dict[str, Any]]) -> float | None:
     if len(gaps) < 2:
         return None
     return sum(gaps) / float(len(gaps))
+
+
+def _page_rotation_matrix(page: Any) -> tuple[float, float, float, float, float, float] | None:
+    """Return affine `(a, b, c, d, e, f)` mapping `get_text('dict')` cropbox coords to rotated `page.rect` coords."""
+    rot = int(getattr(page, "rotation", 0) or 0) % 360
+    if not rot:
+        return None
+    mat = getattr(page, "rotation_matrix", None)
+    if mat is None:
+        return None
+    return (float(mat.a), float(mat.b), float(mat.c), float(mat.d), float(mat.e), float(mat.f))
+
+
+def _display_bbox(
+    bbox: Any,
+    rot_mat: tuple[float, float, float, float, float, float] | None,
+) -> tuple[float, float, float, float]:
+    """Convert raw `get_text('dict')` bbox into rotated visual display coordinates matching `page.rect`."""
+    x0, y0, x1, y1 = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+    if rot_mat is None:
+        return x0, y0, x1, y1
+    a, b, c, d, e, f = rot_mat
+    px0 = a * x0 + c * y0 + e
+    py0 = b * x0 + d * y0 + f
+    px1 = a * x1 + c * y1 + e
+    py1 = b * x1 + d * y1 + f
+    return (
+        px0 if px0 <= px1 else px1,
+        py0 if py0 <= py1 else py1,
+        px1 if px0 <= px1 else px0,
+        py1 if py0 <= py1 else py0,
+    )

@@ -18,8 +18,10 @@ from .constants import (
     MIN_TEXT_PAGE_RATIO,
     SCAN_SAMPLE_COUNT,
     _clean_bookmark_title,
+    _display_bbox,
     _normalize_pua_digits,
     _normalize_text,
+    _page_rotation_matrix,
 )
 
 def _detect_scanned_pdf(doc: Any) -> tuple[bool, dict[str, Any]]:
@@ -100,6 +102,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
     rect = page.rect
     page_h = max(1.0, float(rect.height))
     page_w = max(1.0, float(rect.width))
+    rot_mat = _page_rotation_matrix(page)
     raw = page.get_text("dict")
     lines_out: list[dict[str, Any]] = []
     for block in raw.get("blocks", []):
@@ -122,7 +125,8 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
                     continue
                 pieces.append(t)
                 sp_bbox = sp.get("bbox")
-                if prev_sp_x1 is not None and sp_bbox and (float(sp_bbox[0]) - prev_sp_x1) >= 10.0:
+                sp_dx0, _, sp_dx1, _ = _display_bbox(sp_bbox, rot_mat) if sp_bbox else (0.0, 0.0, 0.0, 0.0)
+                if prev_sp_x1 is not None and sp_bbox and (sp_dx0 - prev_sp_x1) >= 10.0:
                     hf_pieces.append("   ")
                 # Preserve control/tab/em/en separators (e.g. InDesign right-indent tab \x1f, \u2002/\u2003),
                 # isolated PUA separator glyphs (e.g. OECD Wingdings pipe \uf07c), and >=2 spaces for edge page nums.
@@ -132,7 +136,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
                 hf_t = re.sub(r"[ \u00a0]{2,}", "   ", hf_t)
                 hf_pieces.append(hf_t)
                 if sp_bbox and t.strip():
-                    prev_sp_x1 = float(sp_bbox[2])
+                    prev_sp_x1 = sp_dx1
                 stripped = t.strip()
                 if stripped:
                     sz = float(sp.get("size", 0.0) or 0.0)
@@ -148,10 +152,11 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
                 continue
             hf_text = re.sub(r"[ \u00a0]{2,}", "   ", "".join(hf_pieces)).strip()
             bbox = line.get("bbox", (0.0, 0.0, 0.0, 0.0))
-            y0 = float(bbox[1]) / page_h
-            y1 = float(bbox[3]) / page_h
-            x0 = float(bbox[0]) / page_w
-            x1 = float(bbox[2]) / page_w
+            dx0, dy0, dx1, dy1 = _display_bbox(bbox, rot_mat)
+            y0 = dy0 / page_h
+            y1 = dy1 / page_h
+            x0 = dx0 / page_w
+            x1 = dx1 / page_w
             lines_out.append(
                 {
                     "text": text,

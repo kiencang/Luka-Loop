@@ -32,6 +32,9 @@ from .constants import (
     MAX_SPLIT_PAGES,
     MAX_TOC_BYTES_OUT,
     MAX_TOC_PAGES_OUT,
+    MIN_PAGES_FOR_RATIO_GUARD,
+    SUSPICIOUS_CHAPTER_PAGES,
+    SUSPICIOUS_CHAPTER_RATIO,
     _clean_bookmark_title,
     _slugify_segment,
 )
@@ -43,6 +46,7 @@ from .features import (
 )
 from .planner import _build_split_plan, _validate_and_normalize_parts
 from .toc import (
+    _check_toc_page_coverage,
     _choose_primary_level,
     _detect_garbled_toc_adjacent_pages,
     _detect_printed_toc_pages,
@@ -201,6 +205,7 @@ def inspect_book(
         detected_toc_pages = _detect_printed_toc_pages(doc)
         if detected_toc_pages:
             garbled_adj = _detect_garbled_toc_adjacent_pages(doc, detected_toc_pages)
+            toc_cov_warn = _check_toc_page_coverage(doc, detected_toc_pages, total_pages)
             pages_text, truncated = _extract_bounded_pages_text(
                 doc, detected_toc_pages, max_pages=MAX_TOC_PAGES_OUT, max_bytes=MAX_TOC_BYTES_OUT
             )
@@ -217,6 +222,8 @@ def inspect_book(
             }
             if garbled_adj:
                 payload["garbled_toc_adjacent_pages"] = garbled_adj
+            if toc_cov_warn is not None:
+                payload["toc_coverage_warning"] = toc_cov_warn
             print(
                 f"Inspected book (Tier 1 printed TOC) -> {target_pdf.name} "
                 f"({total_pages} pages, TOC pages {payload['toc_pages'][0]}-{payload['toc_pages'][-1]})"
@@ -424,14 +431,63 @@ def resolve_split(
             doc=doc,
         )
 
+        # Detect abnormally oversized chapters or leading front-matter gaps (>35% of book on >=60p books,
+        # OR >200 pages) so the Agent is triggered to visually inspect the printed TOC pages and verify no
+        # chapters were missed or truncated before splitting.
+        suspicious_long_chapters: list[dict[str, Any]] = []
+        non_div_primaries = [r for r in resolved_primaries if not r.get("is_part_divider")]
+        if non_div_primaries and total_pages > 0:
+            first_ch_p = int(non_div_primaries[0]["pdf_page"])
+            lead_gap = first_ch_p - 1
+            if lead_gap > SUSPICIOUS_CHAPTER_PAGES or (
+                total_pages >= MIN_PAGES_FOR_RATIO_GUARD
+                and (lead_gap / float(total_pages)) > SUSPICIOUS_CHAPTER_RATIO
+            ):
+                suspicious_long_chapters.append(
+                    {
+                        "title": "Front Matter (leading gap before first entry)",
+                        "start_page": 1,
+                        "end_page": first_ch_p - 1,
+                        "pages": lead_gap,
+                        "book_ratio": round(lead_gap / float(total_pages), 3),
+                        "reason": "leading_front_matter_gap",
+                    }
+                )
+            for idx_p, ch_r in enumerate(non_div_primaries):
+                s_p = int(ch_r["pdf_page"])
+                e_p = (
+                    int(non_div_primaries[idx_p + 1]["pdf_page"]) - 1
+                    if idx_p + 1 < len(non_div_primaries)
+                    else total_pages
+                )
+                span_p = max(0, e_p - s_p + 1)
+                if span_p > SUSPICIOUS_CHAPTER_PAGES or (
+                    total_pages >= MIN_PAGES_FOR_RATIO_GUARD
+                    and (span_p / float(total_pages)) > SUSPICIOUS_CHAPTER_RATIO
+                ):
+                    suspicious_long_chapters.append(
+                        {
+                            "title": str(ch_r.get("title") or ch_r.get("label") or f"Entry {idx_p + 1}"),
+                            "start_page": s_p,
+                            "end_page": e_p,
+                            "pages": span_p,
+                            "book_ratio": round(span_p / float(total_pages), 3),
+                            "reason": "trailing_last_chapter" if idx_p == len(non_div_primaries) - 1 else "oversized_chapter",
+                        }
+                    )
+
+        needs_toc_visual_check = bool(suspicious_long_chapters)
+
         conf_counts = Counter(r["confidence"] for r in resolved_primaries)
         low_count = conf_counts.get("low", 0)
         med_count = conf_counts.get("medium", 0)
         too_many_low = (low_count > MAX_SNIPPET_ENTRIES) or (
             len(resolved_primaries) > 0 and (low_count / float(len(resolved_primaries))) > 0.50
         )
-        needs_confirmation = low_count > 0 or (
-            len(resolved_primaries) > 0 and ((low_count + med_count) / float(len(resolved_primaries))) > 0.40
+        needs_confirmation = (
+            low_count > 0
+            or needs_toc_visual_check
+            or (len(resolved_primaries) > 0 and ((low_count + med_count) / float(len(resolved_primaries))) > 0.40)
         )
 
         snippets: list[dict[str, Any]] = []
@@ -457,7 +513,9 @@ def resolve_split(
                 "low": low_count,
             },
             "needs_confirmation": needs_confirmation,
+            "needs_toc_visual_check": needs_toc_visual_check,
             "too_many_uncertain": too_many_low,
+            "suspicious_long_chapters": suspicious_long_chapters,
             "resolved_entries": resolved_primaries,
             "resolved_entries_total_count": len(resolved_primaries),
             "resolved_entries_truncated": False,

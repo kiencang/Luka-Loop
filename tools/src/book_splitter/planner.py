@@ -24,7 +24,9 @@ from .constants import (
     DEFAULT_MAX_CHAPTER_PAGES,
     DEFAULT_MIN_CHAPTER_PAGES,
     _clean_bookmark_title,
+    _display_bbox,
     _normalize_text,
+    _page_rotation_matrix,
     _parse_bare_roman_part,
     _slugify_segment,
 )
@@ -46,12 +48,14 @@ def _find_heading_y_norm(
     if doc is not None and 1 <= page_num <= len(doc):
         pg = doc[page_num - 1]
         h_pg = max(1.0, float(pg.rect.height))
+        rot_mat = _page_rotation_matrix(pg)
         best_y: float | None = None
         for blk in pg.get_text("dict").get("blocks", []):
             if blk.get("type") != 0:
                 continue
             for ln in blk.get("lines", []):
-                y0n = float(ln["bbox"][1]) / h_pg
+                _, dy0, _, _ = _display_bbox(ln["bbox"], rot_mat)
+                y0n = dy0 / h_pg
                 if y0n < 0.065 or y0n > 0.93:
                     continue
                 ltxt = _clean_bookmark_title("".join(sp.get("text", "") for sp in ln.get("spans", [])))
