@@ -2,6 +2,21 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.63] - 2026-12-02
+### Added
+- **Gộp thông minh các phần quá vụn (`< 3` trang) cùng vai trò trong bộ chia sách (`tools/src/book_splitter/planner.py`, `constants.py`):** bổ sung `_merge_tiny_parts` (`DEFAULT_MIN_CHAPTER_PAGES = 3`, chỉ kích hoạt trên sách `>= 30` trang) với 3 chốt chặn bảo toàn cấu trúc:
+  - Chỉ gộp trong cùng nhóm vai trò (`chapter` với `chapter`, `back_matter` với `back_matter`; tuyệt đối giữ riêng `00_front_matter` và không gộp xuyên ranh giới đầu/thân/cuối sách).
+  - Ưu tiên gộp lùi vào phần trước; tự động chuyển sang gộp tiến khi là phần đầu của nhóm, khi vừa hấp thụ trang ngăn `Part` (`absorbed_part_divider`), hoặc khi gộp lùi vượt trần `100` trang (`max_chapter_pages`).
+  - Giữ tên tệp gọn theo phần chủ lớn nhất, ghi rõ các mục đã gộp vào `merged_titles` / `title` (`(+ ...)`) và đánh lại số thứ tự `01_`, `02_` liên tục không bỏ số.
+
+### Fixed
+- **Tổng rà soát & gia cố bộ chia sách trên toàn bộ kho 46 sách khoa học thực tế (27.634 trang, gồm cả kiểm chứng trực quan từng ranh giới):**
+  - **Sửa lỗi đẩy lệch phụ lục & xóa nhầm `Appendices` trong `_snap_off_by_one_bookmarks` (`toc.py`, `constants.py`):** hỗ trợ ghép 2 dòng tiêu đề liên tiếp (kiểu OpenStax `APPENDIX D` + tên), giữ dòng tiêu đề lớn/đậm sát mép trên `y0 = 0,025..0,065` (AsciiDoc), siết Case 2 chỉ áp cho wrapper trụi (`Appendices`, `Annexes`, `Back Matter`) theo mốc con trực tiếp `_first_child_page` và siết Case 4 không xóa wrapper sở hữu con trực tiếp hoặc kéo dài `> 15` trang (như PreTeXt `Appendices` 72p) — dứt điểm lỗi cắt hụt phụ lục trên OpenStax, AsciiDoc và PreTeXt.
+  - **Khôi phục trích xuất số trang tiêu đề chạy & sách lề rộng 6×9 trên giấy Letter/A4 (`features.py`):** xây dựng `hf_text` bảo toàn khoảng trắng rộng (`>= 2`), byte điều khiển/tab (`\x1f`, `\t`) và khoảng trống ngang giữa 2 span (`>= 10 pt`) trước khi chạy `_EDGE_PAGE_NUM_RE`, đồng thời luôn đưa dòng trên cùng (`min_y0 <= 0,25`) và dòng dưới cùng (`max_y1 >= 0,75`) vào vùng quét số trang — khôi phục hàng nghìn neo Tầng 1 trên OpenStax, Pressbooks, InDesign/NASA và bản preprint Cambridge UP / Chapman & Hall.
+  - **Nâng chất lượng tự chia chương `> 100` trang & khử nhiễu ký hiệu toán học (`toc.py`, `features.py`, `planner.py`):** giữ thêm tiểu mục cấp 3 (`primary_lvl + 2`, `sub_depth = 2`) làm tầng dự phòng 1b chỉ khi không có tiểu mục L2 trong cửa sổ cân bằng; dùng cỡ chữ trung bình có trọng số `ln["size"]` thay cho `max_size` để chặn mũi tên/ký hiệu toán cao (`→`, `∑`) và drop-cap làm giả tiêu đề lớn; lọc bỏ dòng biểu đồ ký hiệu (`alnum < 55%`) và nhãn cuối phần (`Exercises`, `Problems`, `Summary`) ở Priority 2.
+  - **Chuẩn hóa vai trò hậu lục `back_matter` (`constants.py`, `planner.py`):** tôn trọng `role="back_matter"` tường minh từ `spec.json` ở Tầng 1, bổ sung `Back Matter` (PreTeXt), `List of Figures/Exercises/Symbols...` ở 35% cuối sách, `About the Author(s)` ở 15% cuối sách và chuỗi phụ lục chữ cái `A, B, C...` kiểu LaTeX `\appendix` / GNU Texinfo đứng sau `>= 2` chương đánh số.
+  - **Kiểm thử tự động (`tests/test_book_splitter.py`):** bổ sung 7 bộ unit test dương/âm mới (tổng 40 test cho `book_splitter`, 225/225 Python, 17/17 PowerShell 5.1 & PowerShell 7, `ruff` sạch, 46/46 sách thực tế PASS Tầng 0, 45/45 nhận đúng trang mục lục Tầng 1 và 706/706 mốc `high` trên toàn bộ 37 cuốn có bookmark không ghép 2-up).
+
 ## [1.1.62] - 2026-12-02
 ### Fixed
 - **Mở rộng độ phủ bộ chia sách PDF (`tools/src/book_splitter/`) qua kiểm thử 10 sách khoa học đa dạng mới (tổng 36 sách thực tế / 21.849 trang):**
