@@ -2,6 +2,12 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.68] - 2026-12-03
+### Changed
+- **Bổ sung quy tắc mềm có neo giúp Agent chủ động kiểm chứng mục lục in khi phát hiện bất thường ngữ nghĩa (`.agents/skills/split-pdf-book/SKILL.md`):**
+  - Giữ nguyên luồng đọc text thuần nhanh gọn khi `toc_pages_text[]` mạch lạc, thứ tự chương và số trang liên tục hợp lý (chặn lạm dụng xuất ảnh trên sách bình thường).
+  - Cho phép Agent **chủ động kiểm tra lại mục lục ngay cả khi JSON không bật cờ cảnh báo cứng** (`toc_coverage_warning` / `garbled_toc_adjacent_pages`) khi nhận thấy dấu hiệu bất thường rõ rệt từ nội dung *(nhảy cóc số thứ tự chương, mục lục mở đầu hoặc đứt ngang lưng chừng, văn bản trộn ngang nhiều cột/lệch số trang hoặc điểm bất nhất không thể kết luận chắc từ text thuần)* — đã kiểm chứng thực tế bằng sách có mục lục chú giải 2 trang lách sạch 100% cờ cứng, Agent tự phát hiện đoạn đứt lưng chừng và tách chuẩn đủ `17/17` phần (`456/456` trang).
+
 ## [1.1.67] - 2026-12-03
 ### Fixed
 - **Đào sâu tối ưu nhận diện & tách cột mục lục in Tầng 1 qua 30 cuốn sách tiếng Anh đa thể loại mới (tổng kho kiểm định đạt 106 sách / 51.445 trang, 31/106 cuốn đi qua Tầng 1) — nâng tỷ lệ mục lục in sạch 100% từ `83,3%` (`25/30`) lên `100%` (`30/30`) trên tập mới và `98,1%` (`101/103`) toàn kho, không suy thoái trên 76 cuốn cũ (`tools/src/book_splitter/constants.py`, `toc.py`):**
