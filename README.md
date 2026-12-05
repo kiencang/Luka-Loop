@@ -29,6 +29,8 @@ Dung lượng file: Nếu bạn tải file lên từ khung chat, giới hạn c�
 - Khi làm việc với Antigravity, bạn có thể chọn chế độ **Turbo** (thay vì mặc định Request Review) để tránh phải xác nhận lặp lại các lệnh đóng gói; tuy nhiên **chỉ nên dùng Turbo với tài liệu PDF từ nguồn tin cậy** *(với PDF lạ, nên giữ Request Review để kiểm soát lệnh thực thi)*.
 - Nếu đặt thư mục `luka-loop` bên trong vùng đồng bộ đám mây (OneDrive, Google Drive, Dropbox...), hãy bật tùy chọn giữ tệp ngoại tuyến trên máy (*Always keep on this device* / *Mirror files* / *Available offline*) để `extract_assets.exe` nạp đủ các thư viện đi kèm và tránh lồng đường dẫn quá sâu vượt giới hạn ký tự trên Windows.
 
+PS: Nếu bạn muốn cách dùng đơn giản hơn, không phải cài cắm phần mềm gì nhiều mà có chất lượng tương đương với Gemini, hãy thử SKILL này: [https://github.com/kiencang/skill-luka-loop](https://github.com/kiencang/skill-luka-loop)
+
 ## Dùng với Claude Code
 Ngoài Antigravity, bạn có thể dùng công cụ với **Claude Code** (tab Code trong ứng dụng Claude desktop) trên Windows:
 
