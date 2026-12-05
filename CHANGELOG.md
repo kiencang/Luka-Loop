@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.69] - 2026-12-06
+### Added
+- **Auto-QA chặn tag trung gian còn sót trong HTML thành phẩm (`tools/src/html_qa.py`, `.agents/skills/pdf-to-html-vi/SKILL.md`, `.agents/skills/pdf-to-html-vi-layout/SKILL.md`, `si_layout.md`):** trước đây Auto-QA bỏ qua mọi comment HTML nên `<!-- cont -->`, `<!-- p:N -->`/`<!-- /p:N -->`, `<!-- LUKA-CONTINUE -->` và thẻ ngoặc vuông của chế độ giữ thiết kế (`[HEADER]`, `[FIG: ...]`, `[TBL-IMG: ...]`, `[CALLOUT]`, `[FN]`...) có thể lọt vào bản cuối nếu Agent quên chuyển hóa. Nay QA từ chối các dấu này (cả dạng comment lẫn dạng chữ hiển thị như `&lt;!-- cont --&gt;`), bỏ qua nội dung trong `<pre>`/`<code>`/`<textarea>` và các comment ghi chú thông thường; kèm unit test dương/âm, quét lại 62 bản HTML đã xuất không có dương tính giả.
+
 ## [1.1.68] - 2026-12-03
 ### Changed
 - **Bổ sung quy tắc mềm có neo giúp Agent chủ động kiểm chứng mục lục in khi phát hiện bất thường ngữ nghĩa (`.agents/skills/split-pdf-book/SKILL.md`):**
