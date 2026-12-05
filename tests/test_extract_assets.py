@@ -1590,6 +1590,43 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected_rx):
                     qa.run_html_qa_check(bad_html)
 
+    def test_qa_rejects_leftover_intermediate_markers(self) -> None:
+        from io import StringIO
+        from contextlib import redirect_stdout
+
+        def _doc(body: str) -> str:
+            return f"<!DOCTYPE html><html><head><title>M</title></head><body>{body}</body></html>"
+
+        # Ordinary author comments, markers shown inside <pre>/<code>/<textarea>, and look-alike prose pass
+        ok_bodies = [
+            "<!-- Trang 1 --><p>A</p><!-- Cột trái: Bảng 1.1 --><!-- continue later --><!-- page 2 -->",
+            "<pre>&lt;!-- cont --&gt; [HEADER] [FIG: a.png]</pre><code>[/FN] &lt;!-- p:3 --&gt;</code>",
+            "<textarea><!-- cont --> [CALLOUT]</textarea>",
+            "<p>Xem [1], [Fig. 2], [fig: x] và [HEADERS]; khoảng [a, b].</p>",
+        ]
+        for body in ok_bodies:
+            with self.subTest(ok=body):
+                with redirect_stdout(StringIO()):
+                    qa.run_html_qa_check(_doc(body), skip_table_wrapper_check=True)
+
+        bad_cases = [
+            ("<p>Câu vắt</p><!-- cont --><p>qua trang</p>", r"<!-- cont -->"),
+            ("<!--cont--><p>x</p>", r"<!-- cont -->"),
+            ("<!-- p:3 --><p>x</p><!-- /p:3 -->", r"<!-- p:3 -->.*<!-- /p:3 -->"),
+            ("<p>x</p><!-- LUKA-CONTINUE -->", r"<!-- LUKA-CONTINUE -->"),
+            ("<p>x</p><!-- MAX-LUKA-CONTINUE -->", r"<!-- MAX-LUKA-CONTINUE -->"),
+            ("<p>Câu vắt &lt;!-- cont --&gt; qua trang</p>", r"<!-- cont -->"),
+            ("<p>[HEADER]Tiêu đề[/HEADER]</p>", r"\[HEADER\].*\[/HEADER\]"),
+            ("<div>[FIG: fig_p3_1.png]</div>", r"\[FIG: fig_p3_1\.png\]"),
+            ("<td>[TBL-IMG: fig_p2_4.png]</td>", r"\[TBL-IMG: fig_p2_4\.png\]"),
+            ("<aside>[CALLOUT]Ghi chú[/CALLOUT]</aside><p>[FN]1[/FN]</p>", r"\[CALLOUT\]"),
+            ("<p>[FIG-LABELS]a, b[/FIG-LABELS] [DIAGRAM-A]</p>", r"\[FIG-LABELS\]"),
+        ]
+        for body, expected_rx in bad_cases:
+            with self.subTest(bad=body):
+                with self.assertRaisesRegex(ValueError, r"Leftover intermediate translation marker.*" + expected_rx):
+                    qa.run_html_qa_check(_doc(body), skip_table_wrapper_check=True)
+
     def test_qa_security_whitelist_and_injection_blocks(self) -> None:
         from io import StringIO
         from contextlib import redirect_stdout

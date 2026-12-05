@@ -49,6 +49,16 @@ _FORBIDDEN_META_HTTP_EQUIV = frozenset({"refresh", "set-cookie"})
 # keeps reading until the next `-->`. Tags placed after these forms (e.g. <meta http-equiv="refresh">)
 # would be live in the browser yet hidden from this scanner, so the forms are rejected outright.
 _MALFORMED_COMMENT_RX = re.compile(r"<!---?>|--!>")
+# Intermediate markers the translation workflow writes into `work\translated.md` / `work\draft.html` and must
+# convert or remove before packaging: page wrappers `<!-- p:N -->`/`<!-- /p:N -->`, the cross-page sentence marker
+# `<!-- cont -->`, the batch-append marker `<!-- LUKA-CONTINUE -->`, and the bracket tags of the layout mode.
+_MARKER_COMMENT_BODY = r"\s*(?:cont|/?p:\s*\d+|(?:MAX-)?LUKA-CONTINUE)\s*"
+_LEFTOVER_MARKER_COMMENT_RX = re.compile(rf"^{_MARKER_COMMENT_BODY}$", re.IGNORECASE)
+_LEFTOVER_MARKER_TEXT_RX = re.compile(
+    rf"(?i:<!--{_MARKER_COMMENT_BODY}-->)"
+    r"|\[/?(?:HEADER|FOOTER|FIG-LABELS|DIAGRAM-A|CALLOUT|FN|FIG)\]"
+    r"|\[(?:FIG|TBL-IMG):[^\]\n]{0,200}\]"
+)
 # Inside <svg>/<math> (foreign content) browsers parse <style>/<script>/<textarea>/... bodies as markup, while
 # Python's HTMLParser treats them as raw text. Hidden tags there (e.g. <img onerror>, <script href>) would
 # reach the browser unseen, so these elements are rejected outright inside foreign content.
@@ -325,6 +335,8 @@ class _QADOMScanner(HTMLParser):
         self._seen_banned_cmds: set[str] = set()
         self.disallowed_external_resources: list[str] = []
         self._seen_ext_res: set[str] = set()
+        self.leftover_markers: list[str] = []
+        self._seen_leftover_markers: set[str] = set()
 
     @staticmethod
     def _add_issue(bucket: list[str], seen: set[str], value: str) -> None:
@@ -768,11 +780,18 @@ class _QADOMScanner(HTMLParser):
 
     def handle_comment(self, data: str) -> None:
         self._flush_prose()
+        if self._current_raw_tag() is None and _LEFTOVER_MARKER_COMMENT_RX.match(data):
+            self._add_issue(self.leftover_markers, self._seen_leftover_markers, f"<!-- {data.strip()} -->")
 
     def close(self) -> None:
         self._flush_prose()
+        all_prose = "".join(self._all_prose)
         if len(self._all_prose) > 1:
-            self._scan_latex_text("".join(self._all_prose))
+            self._scan_latex_text(all_prose)
+        # Visible prose only (<pre>/<code>/<textarea>/<script>/<style> are never collected): catches bracket tags and
+        # escaped markers such as `&lt;!-- cont --&gt;` that would show up as text in the translated page.
+        for m in _LEFTOVER_MARKER_TEXT_RX.finditer(all_prose):
+            self._add_issue(self.leftover_markers, self._seen_leftover_markers, m.group(0)[:60])
         self._finalize_active_script()
         self._finalize_style_block()
         super().close()
@@ -830,6 +849,12 @@ def run_html_qa_check(
         issues.append(
             "Disallowed malformed HTML comment(s) (browsers end the comment early; "
             f"write comments as <!-- ... -->): {_format_sample_items(malformed_comments)}"
+        )
+    if scanner.leftover_markers:
+        issues.append(
+            "Leftover intermediate translation marker(s) (convert each into HTML/CSS and remove it from the draft; "
+            "<!-- cont --> means the sentence must be joined across the page boundary): "
+            f"{_format_sample_items(scanner.leftover_markers)}"
         )
     if scanner.disallowed_event_handlers:
         issues.append(
