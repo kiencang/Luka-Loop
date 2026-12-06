@@ -172,6 +172,13 @@ _BACK_MATTER_RE = re.compile(
 )
 _BARE_APPENDIX_TITLE_RE = re.compile(r"^appendi(?:x|ces|xes)\s*$", re.IGNORECASE)
 _BARE_WRAPPER_BACK_RE = re.compile(r"^(?:appendi(?:x|ces|xes)|annex(?:es)?|back\s+matter)\s*$", re.IGNORECASE)
+_BACK_WRAPPER_UNWRAP_RE = re.compile(
+    r"^(?:appendi(?:x|ces|xes)|annex(?:es)?|back\s+matter|dissenting\s+statements?)\s*$",
+    re.IGNORECASE,
+)
+_EXPLICIT_APPENDIX_CHILD_RE = re.compile(
+    r"^(?:(?i:appendix|annex)\s+[A-Za-z0-9]+|[A-Z][.:]\s+\S|[IVXLCDM]+[.:]\s+\S)"
+)
 _BACK_MATTER_INDEX_SUFFIX_RE = re.compile(r"^[A-Za-zÀ-Ỹ].*\bindex(?:es)?$", re.IGNORECASE)
 _BACK_MATTER_LIST_RE = re.compile(
     r"^list\s+of\s+(?:figures|tables|exercises|problems|illustrations|symbols|notations|algorithms|listings|abbreviations|acronyms)\b",
@@ -221,6 +228,14 @@ _STANDALONE_PAGE_NUM_RE = re.compile(
     r"^(?:page\s+|trang\s+|p\.?\s*)?[—–\-\|•·\[\(]*+\s*+(\d{1,4})\s*+[—–\-\|•·\]\)]*+$",
     re.IGNORECASE,
 )
+_STANDALONE_ROMAN_PAGE_RE = re.compile(
+    rf"^(?:page\s+|trang\s+|p\.?\s*)?[—–\-\|•·\[\(]*+\s*+({_STRICT_ROMAN_PAGE_PAT})\s*+[—–\-\|•·\]\)]*+$",
+    re.IGNORECASE,
+)
+_EDGE_LOWER_ROMAN_PAGE_RE = re.compile(
+    rf"(?:^|(?<!\s)\s{{2,}}+|\|\s*+|[—–]\s*+)({_STRICT_ROMAN_PAGE_PAT})\s*+$|"
+    rf"^\s*+({_STRICT_ROMAN_PAGE_PAT})(?:\s{{2,}}+|\s*+\||\s*+[—–])"
+)
 _EDGE_PAGE_NUM_RE = re.compile(
     r"(?:^|(?<!\s)\s{2,}+|\|\s*+|[—–]\s*+)(\d{1,4})\s*+$|^\s*+(\d{1,4})(?:\s{2,}+|\s*+\||\s*+[—–])"
 )
@@ -243,6 +258,12 @@ _STOPWORDS = frozenset(
         "the", "and", "for", "with", "from", "into", "that", "this", "of", "in", "on", "to", "a", "an",
         "by", "at", "as", "or", "is", "are", "be", "via", "using",
         "và", "của", "các", "những", "trong", "về", "cho", "với", "từ", "đến", "một",
+    }
+)
+_HEADING_STRUCT_STOPWORDS = frozenset(
+    {
+        "chapter", "ch", "part", "section", "sec", "appendix", "annex",
+        "unit", "module", "lesson", "book", "volume", "vol",
     }
 )
 
@@ -366,14 +387,17 @@ def _parse_printed_page(val: Any) -> tuple[int | None, str]:
     return None, s.lower()
 
 
-def _roman_to_int(tok: str) -> int | None:
-    """Convert strict uppercase Roman numeral I..XXXIX to integer, else None."""
+def _roman_to_int(tok: str, *, max_val: int = 39) -> int | None:
+    """Convert strict Roman numeral (I..C) to integer within `1..max_val`, else None."""
     if not tok:
         return None
-    vals = {"I": 1, "V": 5, "X": 10}
+    s = tok.strip().upper()
+    if not s or not _STRICT_ROMAN_PAGE_ONLY_RE.match(s):
+        return None
+    vals = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
     total = 0
     prev = 0
-    for ch in reversed(tok):
+    for ch in reversed(s):
         v = vals.get(ch)
         if v is None:
             return None
@@ -382,7 +406,7 @@ def _roman_to_int(tok: str) -> int | None:
         else:
             total += v
             prev = v
-    return total if 1 <= total <= 39 else None
+    return total if 1 <= total <= max_val else None
 
 
 def _parse_bare_roman_part(title: str) -> int | None:

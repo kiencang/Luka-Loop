@@ -385,6 +385,27 @@ def _merge_tiny_parts(
             return False
         return True
 
+    # Pass 1: Coalesce adjacent tiny (< min_chapter_pages) same-role parts with each other first,
+    # so consecutive short sections (e.g. 4p + 4p + 2p + 2p trailing indexes/credits) form their own
+    # clean >= min_chapter_pages group instead of being greedily swallowed into the preceding big part.
+    coalesced = True
+    while coalesced:
+        coalesced = False
+        for i in range(len(work) - 1):
+            left, right = work[i], work[i + 1]
+            if left.get("role") == "front_matter":
+                continue
+            if (
+                int(left["pages"]) < min_chapter_pages
+                and int(right["pages"]) < min_chapter_pages
+                and not right.get("_absorbed_part_divider")
+                and _fits(left, right)
+            ):
+                work[i] = _combine(left, right)
+                work.pop(i + 1)
+                coalesced = True
+                break
+
     changed = True
     while changed:
         changed = False
@@ -478,6 +499,8 @@ def _build_split_plan(
             if _is_part_entry(deduped[-1]) and not _is_part_entry(ch):
                 ch_copy = dict(ch)
                 ch_copy["absorbed_part_divider"] = True
+                if deduped[-1].get("role") and not ch_copy.get("role"):
+                    ch_copy["role"] = deduped[-1]["role"]
                 deduped[-1] = ch_copy
             continue
         # Absorb 1-2 page Part dividers into the immediately following chapter (never dropping pages)
@@ -491,6 +514,8 @@ def _build_split_plan(
             ch_copy["pdf_page"] = int(deduped[-1]["pdf_page"])
             ch_copy.pop("is_part_divider", None)
             ch_copy["absorbed_part_divider"] = True
+            if deduped[-1].get("role") and not ch_copy.get("role"):
+                ch_copy["role"] = deduped[-1]["role"]
             deduped[-1] = ch_copy
             continue
         deduped.append(dict(ch))

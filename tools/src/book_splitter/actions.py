@@ -318,10 +318,12 @@ def _resolve_entries_on_doc(
         max_page=total_pages,
     )
 
-    # Preserve `is_part_divider` flag (and any caller-attached `_gt_*` tracking metadata) cleanly
+    # Preserve `is_part_divider`, inherited `role`, and any caller-attached `_gt_*` tracking metadata cleanly
     for orig_e, res_e in zip(primary_entries, resolved_primaries):
         if orig_e.get("is_part_divider"):
             res_e["is_part_divider"] = True
+        if orig_e.get("role"):
+            res_e["role"] = orig_e["role"]
         for k, v in orig_e.items():
             if k.startswith("_gt_"):
                 res_e[k] = v

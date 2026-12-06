@@ -9,10 +9,12 @@ from typing import Any
 from .constants import (
     _CHAPTER_HEADING_RE,
     _CTRL_CHARS_RE,
+    _EDGE_LOWER_ROMAN_PAGE_RE,
     _EDGE_PAGE_NUM_RE,
     _LETTERSPACED_EDGE_NUM_RE,
     _PUA_SYMBOL_RE,
     _STANDALONE_PAGE_NUM_RE,
+    _STANDALONE_ROMAN_PAGE_RE,
     _WHITESPACE_RE,
     MIN_TEXT_CHARS_PER_PAGE,
     MIN_TEXT_PAGE_RATIO,
@@ -23,6 +25,7 @@ from .constants import (
     _normalize_text,
     _page_get_text_dict,
     _page_rotation_matrix,
+    _roman_to_int,
 )
 
 def _detect_scanned_pdf(doc: Any) -> tuple[bool, dict[str, Any]]:
@@ -246,6 +249,16 @@ def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
                     # Also capture chapter-page labels like "2-1", "A-3"
                     for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
                         hf_labels.add(tok.lower())
+                    # Capture Roman front-matter page numbers (i..lxxx) in header/footer bands
+                    if len(txt) <= 24:
+                        m_rom = _STANDALONE_ROMAN_PAGE_RE.match(txt) or _STANDALONE_ROMAN_PAGE_RE.match(hf_txt)
+                        if m_rom and _roman_to_int(m_rom.group(1), max_val=80) is not None:
+                            hf_labels.add(m_rom.group(1).lower())
+                    elif len(hf_txt) <= 200:
+                        for m_er in _EDGE_LOWER_ROMAN_PAGE_RE.finditer(hf_txt):
+                            raw_r = m_er.group(1) or m_er.group(2)
+                            if raw_r and _roman_to_int(raw_r, max_val=80) is not None:
+                                hf_labels.add(raw_r.lower())
 
         # Collect prominent lines in top 60% (excluding tiny running headers in top 9%).
         # Keep all larger-than-body headings (up to 16) and cap body-sized bold lines (up to 6)

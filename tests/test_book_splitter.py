@@ -2840,6 +2840,216 @@ class TestBookSplitter(unittest.TestCase):
         self.assertEqual(chosen_p, 74)
         self.assertEqual(basis, "heading")
 
+    def test_back_wrapper_unwrapping_and_role_inheritance_with_guards(self) -> None:
+        # 1. Part->Chapter book (primary_lvl=2): bare L1 "Appendices" / "Dissenting Statements" unwraps & tags role
+        entries_p2 = [
+            {"level": 1, "title": "Part I Foundations", "pdf_page": 10},
+            {"level": 2, "title": "Chapter 1 Basics", "pdf_page": 12},
+            {"level": 2, "title": "Chapter 2 Logic", "pdf_page": 35},
+            {"level": 1, "title": "Part II Applications", "pdf_page": 60},
+            {"level": 2, "title": "Chapter 3 Proofs", "pdf_page": 62},
+            {"level": 2, "title": "Chapter 4 Models", "pdf_page": 90},
+            {"level": 1, "title": "Appendices", "pdf_page": 120},
+            {"level": 2, "title": "A Symbolic notation", "pdf_page": 122},
+            {"level": 2, "title": "B Proof systems", "pdf_page": 132},
+            {"level": 2, "title": "Glossary", "pdf_page": 145},
+            {"level": 1, "title": "Dissenting Statements", "pdf_page": 155},
+            {"level": 2, "title": "By Member Alpha", "pdf_page": 156},
+            {"level": 2, "title": "By Member Beta", "pdf_page": 170},
+        ]
+        plvl = bs.toc._choose_primary_level(entries_p2, total_pages=185)
+        self.assertEqual(plvl, 2)
+        prims, _ = bs.toc._extract_primary_and_subs(entries_p2, plvl)
+        by_t = {e["title"]: e for e in prims}
+        for child_t in ("A Symbolic notation", "B Proof systems", "Glossary", "By Member Alpha", "By Member Beta"):
+            self.assertIn(child_t, by_t)
+            self.assertEqual(by_t[child_t].get("role"), "back_matter")
+
+        # 2. Single-root wrapper (L1 Book -> L2 Annexes -> L3 Annex A..C): unwraps L2 Annexes cleanly
+        entries_root = [
+            {"level": 1, "title": "Annual Outlook", "pdf_page": 1},
+            {"level": 2, "title": "Chapter 1 Summary", "pdf_page": 10},
+            {"level": 2, "title": "Chapter 2 Trends", "pdf_page": 40},
+            {"level": 2, "title": "Annexes", "pdf_page": 80},
+            {"level": 3, "title": "Annex A: Tables", "pdf_page": 82},
+            {"level": 3, "title": "Annex B: Methodology", "pdf_page": 95},
+            {"level": 3, "title": "Annex C: Definitions", "pdf_page": 110},
+        ]
+        prims_r, _ = bs.toc._extract_primary_and_subs(entries_root, 2)
+        by_tr = {e["title"]: e for e in prims_r}
+        self.assertIn("Annex A: Tables", by_tr)
+        self.assertIn("Annex C: Definitions", by_tr)
+        self.assertEqual(by_tr["Annex A: Tables"].get("role"), "back_matter")
+
+        # 3. primary_lvl=1 with explicit lettered Appendix/Annex children unwraps; non-lettered stays wrapped
+        entries_p1_lettered = [
+            {"level": 1, "title": "Chapter 1 Intro", "pdf_page": 10},
+            {"level": 1, "title": "Chapter 2 Body", "pdf_page": 40},
+            {"level": 1, "title": "Appendices", "pdf_page": 80},
+            {"level": 2, "title": "Appendix A. Country Groups", "pdf_page": 81},
+            {"level": 2, "title": "B. Modelled Estimates", "pdf_page": 90},
+            {"level": 2, "title": "C. Indicator Tables", "pdf_page": 100},
+        ]
+        prims_p1, _ = bs.toc._extract_primary_and_subs(entries_p1_lettered, 1)
+        self.assertIn("B. Modelled Estimates", {e["title"] for e in prims_p1})
+
+        entries_p1_non_lettered = [
+            {"level": 1, "title": "Chapter 1 Intro", "pdf_page": 10},
+            {"level": 1, "title": "Chapter 2 Body", "pdf_page": 40},
+            {"level": 1, "title": "Appendices", "pdf_page": 80},
+            {"level": 2, "title": "Selected Hints", "pdf_page": 80},
+            {"level": 2, "title": "Selected Solutions", "pdf_page": 95},
+        ]
+        prims_p1_nl, _ = bs.toc._extract_primary_and_subs(entries_p1_non_lettered, 1)
+        self.assertNotIn("Selected Solutions", {e["title"] for e in prims_p1_nl})
+
+        # 4. Unwrapped bare "Appendices" divider anchored on last prose page p before L2 children at p+1 snaps p->p+1,
+        #    while a real standalone "Appendices" divider page stays at p.
+        pdf_snap = self.root / "input" / "unwrapped_back_div_snap.pdf"
+        doc_s = pymupdf.open()
+        for p in range(1, 31):
+            if p == 24:
+                _add_text_page(
+                    doc_s,
+                    body=(
+                        "Concluding dense prose paragraph of the final chapter discussing morphisms, limits, "
+                        "colimits, and adjunctions in full detail across categorical structures and diagrams."
+                    ),
+                )
+            elif p == 25:
+                _add_text_page(doc_s, heading="Index", body="adjunction, 12; functor, 18; monad, 24.")
+            elif p == 28:
+                _add_text_page(doc_s, heading="Colophon", body="Typeset in clean serif font.")
+            else:
+                _add_text_page(doc_s, heading=f"Chapter page {p}", body="Body narrative text for chapter page.")
+        doc_s.set_toc(
+            [
+                [1, "Part I Foundations", 1],
+                [2, "Chapter 1 Categories", 2],
+                [2, "Chapter 2 Monads", 13],
+                [1, "Appendices", 24],
+                [2, "Index", 25],
+                [2, "Colophon", 28],
+            ]
+        )
+        doc_s.save(str(pdf_snap))
+        doc_s.close()
+        with contextlib.redirect_stdout(io.StringIO()):
+            info_s = bs.inspect_book(pdf_snap, repo_root=self.root)
+        back_s = [p for p in info_s["suggested_plan"] if p["role"] == "back_matter"]
+        self.assertTrue(back_s)
+        self.assertEqual(back_s[0]["start_page"], 25)
+
+        # 5. Tier 1 DP must NOT double-count native Arabic PageLabels (`lbl_score=2.5` when `expected_p` exists):
+        #    a crisp heading on p.24 overrides an off-by-1 TOC typo pointing to dense prose p.23 (even with PageLabel).
+        pdf_lbl = self.root / "input" / "arabic_label_typo_override.pdf"
+        doc_sh = pymupdf.open()
+        for p in range(1, 31):
+            pr = p - 4
+            if p == 5:
+                _add_text_page(doc_sh, heading="1 Foundations", body="Opening chapter body.", footer=str(pr))
+            elif p == 15:
+                _add_text_page(doc_sh, heading="2 Instrumentation", body="Second chapter body.", footer=str(pr))
+            elif p == 23:
+                pg_sh = doc_sh.new_page(width=595, height=842)
+                for k in range(12):
+                    pg_sh.insert_text(
+                        (50, 90 + k * 24),
+                        f"Dense concluding prose line {k} summarizing detector performance and recommendations.",
+                        fontsize=10.0,
+                    )
+                pg_sh.insert_text((290, 810), str(pr), fontsize=9.5)
+            elif p == 24:
+                pg_sh = doc_sh.new_page(width=595, height=842)
+                pg_sh.insert_text((50, 90), "Appendices", fontsize=12.0, fontname="hebo")
+                pg_sh.insert_text((50, 130), "A Glossary", fontsize=12.0, fontname="hebo")
+                pg_sh.insert_text((50, 170), "ALP: Axion-like particle.", fontsize=10.0)
+                pg_sh.insert_text((290, 810), str(pr), fontsize=9.5)
+            elif p == 27:
+                _add_text_page(doc_sh, heading="References", body="Citation list.", footer=str(pr))
+            else:
+                _add_text_page(doc_sh, body=f"Standard narrative page {p}.", footer=(str(pr) if pr >= 1 else ""))
+        doc_sh.set_page_labels([{"startpage": 0, "prefix": "", "style": "r", "firstpagenum": 1}, {"startpage": 4, "prefix": "", "style": "D", "firstpagenum": 1}])
+        doc_sh.save(str(pdf_lbl))
+        t1_raw = [
+            {"level": 1, "label": "1", "title": "Foundations", "printed_page": "1"},
+            {"level": 1, "label": "2", "title": "Instrumentation", "printed_page": "11"},
+            {"level": 1, "label": "", "title": "Appendices", "printed_page": "19"},
+            {"level": 1, "label": "", "title": "References", "printed_page": "23"},
+        ]
+        res_sh = bs.actions._resolve_entries_on_doc(doc_sh, t1_raw, toc_pages_hint=[], max_chapter_pages=100)
+        doc_sh.close()
+        by_res = {e["title"]: e["pdf_page"] for e in res_sh["resolved_primaries"]}
+        self.assertEqual(by_res["Appendices"], 24)
+        back_sh = [p for p in res_sh["suggested_plan"] if p["role"] == "back_matter"]
+        self.assertEqual(back_sh[0]["start_page"], 24)
+
+    def test_tiny_parts_coalesce_adjacent_tiny_group_before_absorbing_into_big_neighbor(self) -> None:
+        entries = [
+            {"title": "Chapter 1 Core", "pdf_page": 1},
+            {"title": "Chapter 2 Advanced", "pdf_page": 35},
+            {"title": "Index", "pdf_page": 71},             # 14p (p.71-84)
+            {"title": "Index of People", "pdf_page": 85},   # 4p < 5p
+            {"title": "Index of Symbols", "pdf_page": 89},  # 4p < 5p -> coalesces with People -> 8p!
+            {"title": "Image Credits", "pdf_page": 93},     # 2p < 5p
+            {"title": "Colophon", "pdf_page": 95},          # 2p < 5p -> coalesces -> 4p -> merges into 8p group!
+        ]
+        plan = bs.planner._build_split_plan(96, entries, [])
+        back_parts = [p for p in plan if p["role"] == "back_matter"]
+        self.assertEqual(len(back_parts), 2)
+        self.assertEqual((back_parts[0]["start_page"], back_parts[0]["end_page"]), (71, 84))
+        self.assertEqual((back_parts[1]["start_page"], back_parts[1]["end_page"]), (85, 96))
+
+    def test_roman_hf_labels_alignment_and_single_word_substring_precision(self) -> None:
+        # 1. Single-word substring precision discount vs structural prefix preservation
+        s_exact = bs.alignment._token_match_score("index", "index", "index", "index")
+        s_specific = bs.alignment._token_match_score("index", "index", "index of people", "index of people")
+        s_struct = bs.alignment._token_match_score(
+            "introduction", "introduction", "chapter 1 introduction", "chapter 1 introduction"
+        )
+        self.assertEqual(s_exact, 1.0)
+        self.assertLess(s_specific, 0.70)
+        self.assertGreaterEqual(s_struct, 0.90)
+
+        # 2. Roman footers ("vii", "ix", "xi") extracted into hf_labels align identical-heading Forewords exactly
+        pdf = self.root / "input" / "roman_footer_forewords.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Handbook Cover")  # p.1
+        _add_text_page(doc, body="Copyright notice.")  # p.2
+        _add_text_page(doc, body="Dedication.")  # p.3
+        _add_text_page(doc, heading="Foreword", body="Opening institutional remarks one.", footer="vii")  # p.4
+        _add_text_page(doc, body="Signature of Author One.", footer="viii")  # p.5
+        _add_text_page(doc, heading="Foreword", body="Opening institutional remarks two.", footer="ix")  # p.6
+        _add_text_page(doc, body="Signature of Author Two.", footer="x")  # p.7
+        _add_text_page(doc, heading="Foreword", body="Opening institutional remarks three.", footer="xi")  # p.8
+        _add_text_page(doc, heading="Contents", body="Foreword ... vii\nChapter 1 ... 1\n", footer="xii")  # p.9
+        for p in range(10, 35):
+            pr = p - 9
+            _add_text_page(
+                doc,
+                heading=("Chapter 1: Main Topic" if p == 10 else "Chapter 2: Results" if p == 22 else ""),
+                footer=str(pr),
+            )
+        doc.save(str(pdf))
+        feats, bsz = bs.features._extract_book_page_features(doc)
+        doc.close()
+        self.assertIn("vii", feats[3]["hf_labels"])
+        self.assertIn("ix", feats[5]["hf_labels"])
+        self.assertIn("xi", feats[7]["hf_labels"])
+
+        om = bs.alignment._build_offset_model(feats, {}, {9})
+        entries = [
+            {"label": "", "title": "Foreword: Director Alpha of National Institute", "printed_page": "vii", "level": 1},
+            {"label": "", "title": "Foreword: Director Beta of Regional Commission", "printed_page": "ix", "level": 1},
+            {"label": "", "title": "Foreword: Director Gamma of Research Board", "printed_page": "xi", "level": 1},
+            {"label": "Chapter 1", "title": "Main Topic", "printed_page": "1", "level": 1},
+            {"label": "Chapter 2", "title": "Results", "printed_page": "13", "level": 1},
+        ]
+        res = bs.alignment._align_primary_entries_two_phase(
+            entries, feats, bsz, om, {9}, {}, min_body_page=10, max_page=34
+        )
+        self.assertEqual([r["pdf_page"] for r in res], [4, 6, 8, 10, 22])
+
 
 if __name__ == "__main__":
     unittest.main()

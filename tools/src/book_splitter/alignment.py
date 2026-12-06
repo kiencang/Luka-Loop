@@ -11,6 +11,7 @@ from .constants import (
     _BARE_NUMBERED_CH1_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
+    _HEADING_STRUCT_STOPWORDS,
     _STOPWORDS,
     _TOC_SELF_ENTRY_RE,
     MAX_SNIPPET_CANDIDATES,
@@ -22,6 +23,7 @@ from .constants import (
     _normalize_text,
     _parse_bare_roman_part,
     _parse_printed_page,
+    _roman_to_int,
 )
 
 def _build_offset_model(
@@ -167,6 +169,15 @@ def _token_match_score(
     if query_norm == target_norm or (query_ascii and query_ascii == target_ascii):
         return 1.0
     if len(query_norm) >= 5 and (query_norm in target_norm or (query_ascii and query_ascii in target_ascii)):
+        # Discount single-word queries contained inside more specific multi-word headings
+        # (e.g. "Index" inside "Index of People", "Notes" inside "Release Notes") while keeping
+        # structural prefix hits (e.g. "Chapter 1 Introduction") near 1.0.
+        q_c = [t for t in (q_tokens if q_tokens is not None else _extract_query_tokens(query_ascii)) if t not in _HEADING_STRUCT_STOPWORDS and not t.isdigit()]
+        t_raw = t_tokens if t_tokens is not None else frozenset(target_ascii.split())
+        t_c = [t for t in t_raw if len(t) >= 2 and t not in _STOPWORDS and t not in _HEADING_STRUCT_STOPWORDS and not t.isdigit()]
+        if len(q_c) == 1 and len(t_c) >= 2:
+            prec = 1.0 / float(len(t_c))
+            return 0.55 + 0.25 * prec
         # Strong containment; slightly discount if target is dramatically longer
         len_ratio = min(1.0, len(query_norm) / float(max(1, len(target_norm))))
         return 0.85 + 0.15 * len_ratio
@@ -443,6 +454,15 @@ def _align_entries_dp(
             cand_pages.add(global_cand)
         if label_pdf_p is not None and label_pdf_p not in toc_pages:
             cand_pages.add(label_pdf_p)
+        # Include pages whose running header/footer explicitly carries this non-Arabic label (e.g. "vii", "2-1")
+        if printed_lbl and not printed_lbl.isdigit():
+            for p in range(lo_page, hi_page + 1):
+                if p not in toc_pages and printed_lbl in features[p - 1]["hf_labels"]:
+                    cand_pages.add(p)
+                    if p not in title_score_by_p:
+                        ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+                        if ts >= 0.30:
+                            title_score_by_p[p] = (ts, prom)
         for _, _, p in title_hits[:12]:
             cand_pages.add(p)
         if not cand_pages:
@@ -483,7 +503,7 @@ def _align_entries_dp(
                 else:
                     off_score = -0.8
 
-            lbl_score = 2.5 if (label_pdf_p == p or hf_label_hit) else 0.0
+            lbl_score = (3.2 if expected_p is None else 2.5) if (label_pdf_p == p or hf_label_hit) else 0.0
             title_pts = ts * (5.5 if prom else 3.5) + (1.8 if (prom and ts >= 0.82) else 0.0)
             opener_pts = 0.45 if feat["has_large_top_heading"] else 0.0
             hf_bonus = 0.6 if exact_hf_num else 0.0
@@ -519,17 +539,26 @@ def _align_entries_dp(
     back.append([-1] * len(candidates_per_entry[0]))
 
     printed_ints = [_parse_printed_page(e.get("printed_page"))[0] for e in entries]
+    printed_romans = [
+        _roman_to_int(_parse_printed_page(e.get("printed_page"))[1], max_val=80)
+        if printed_ints[idx_r] is None
+        else None
+        for idx_r, e in enumerate(entries)
+    ]
+
+    def _expected_printed_delta(idx_a: int, idx_b: int) -> int | None:
+        pa, pb = printed_ints[idx_a], printed_ints[idx_b]
+        if pa is not None and pb is not None and pb > pa:
+            return pb - pa
+        ra, rb = printed_romans[idx_a], printed_romans[idx_b]
+        if ra is not None and rb is not None and rb > ra:
+            return rb - ra
+        return None
 
     for i in range(1, m):
         cur_cands = candidates_per_entry[i]
         prev_cands = candidates_per_entry[i - 1]
-        p_prev_printed = printed_ints[i - 1]
-        p_cur_printed = printed_ints[i]
-        expected_delta = (
-            (p_cur_printed - p_prev_printed)
-            if (p_prev_printed is not None and p_cur_printed is not None and p_cur_printed > p_prev_printed)
-            else None
-        )
+        expected_delta = _expected_printed_delta(i - 1, i)
 
         # Guarantee at least one strictly forward candidate (> min_prev_p) when pruned title hits all sit
         # at/before the preceding entry's pages, preventing backward-jumping DP alignments.
@@ -608,20 +637,22 @@ def _align_entries_dp(
     resolved: list[dict[str, Any]] = []
     for i, entry in enumerate(entries):
         cand = candidates_per_entry[i][chosen_indices[i]]
-        # Pairwise delta check with neighbor(s) for confidence scoring
+        # Pairwise delta check with neighbor(s) for confidence scoring (supports both Arabic and Roman runs)
         delta_ok = False
-        if i > 0 and printed_ints[i] is not None and printed_ints[i - 1] is not None:
-            prev_cand = candidates_per_entry[i - 1][chosen_indices[i - 1]]
-            exp_d = printed_ints[i] - printed_ints[i - 1]
-            act_d = cand["pdf_page"] - prev_cand["pdf_page"]
-            if exp_d > 0 and abs(act_d - exp_d) <= 1:
-                delta_ok = True
-        if i + 1 < m and printed_ints[i] is not None and printed_ints[i + 1] is not None:
-            next_cand = candidates_per_entry[i + 1][chosen_indices[i + 1]]
-            exp_d = printed_ints[i + 1] - printed_ints[i]
-            act_d = next_cand["pdf_page"] - cand["pdf_page"]
-            if exp_d > 0 and abs(act_d - exp_d) <= 1:
-                delta_ok = True
+        if i > 0:
+            exp_d = _expected_printed_delta(i - 1, i)
+            if exp_d is not None:
+                prev_cand = candidates_per_entry[i - 1][chosen_indices[i - 1]]
+                act_d = cand["pdf_page"] - prev_cand["pdf_page"]
+                if abs(act_d - exp_d) <= 1:
+                    delta_ok = True
+        if i + 1 < m:
+            exp_d = _expected_printed_delta(i, i + 1)
+            if exp_d is not None:
+                next_cand = candidates_per_entry[i + 1][chosen_indices[i + 1]]
+                act_d = next_cand["pdf_page"] - cand["pdf_page"]
+                if abs(act_d - exp_d) <= 1:
+                    delta_ok = True
 
         ts = cand["title_score"]
         prom = cand["prominent_title"]
