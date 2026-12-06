@@ -636,7 +636,9 @@ def _score_row_subset(rows: list[dict[str, Any]], median_sz: float) -> tuple[flo
     # (e.g. KeysToRome "Table of Content" with monotonic internal LINK_GOTO targets).
     lead_cnt, lead_ints, lead_ok = _leading_page_stats(rows)
     use_leading = lead_ok and lead_cnt > max(3, toc_lines * 2)
-    goto_cnt, goto_ints, goto_ok = (0, [], False)
+    goto_cnt = 0
+    goto_ints: list[int] = []
+    goto_ok = False
     use_goto = False
     if not use_leading and toc_lines < 4 and long_prose_lines < 4:
         goto_cnt, goto_ints, goto_ok = _goto_link_stats(rows, has_heading=has_heading)

@@ -19,3 +19,17 @@ max-complexity = 25
 "tools/src/figure_detector/pipeline.py" = ["C901"]
 "tests/**" = ["C901", "B007", "B008"]
 "dev/**" = ["C901", "B007", "B023"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = ["tools/src"]
+explicit_package_bases = true
+ignore_missing_imports = true
+exclude = [
+    "^tools/src/figure_detector/",
+    "^tools/src/image_ops\\.py$",
+]
+
+[[tool.mypy.overrides]]
+module = ["figure_detector", "figure_detector.*", "image_ops"]
+ignore_errors = true

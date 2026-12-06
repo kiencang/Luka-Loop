@@ -60,6 +60,14 @@ jobs:
           python -m ruff check tools/src tests dev
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Static type check with mypy (book_splitter and core/packager)
+        shell: pwsh
+        run: |
+          python -m pip install mypy==1.15.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m mypy tools/src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Restore cached extract_assets bundle (by source hash)
         id: extractor-cache
         uses: actions/cache@v4

@@ -10,7 +10,9 @@ import stat
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
+from typing import overload
 from urllib.parse import unquote, urlparse
 
 _NON_FS_PROVIDER_RE = re.compile(r"^[A-Za-z0-9_.-]+::")
@@ -167,6 +169,22 @@ def _validate_non_fs_prefix(raw_path: str, label: str) -> None:
         raise ValueError(f"Refusing non-filesystem path for {label}: {raw_path}")
     if not raw_path.lower().startswith(("file://", "http://", "https://")) and re.match(r"^[A-Za-z]{2,}:", raw_path):
         raise ValueError(f"Refusing non-filesystem path for {label}: {raw_path}")
+
+
+@overload
+def assert_safe_output_path(
+    target_path: Path,
+    label: str = "OutputPath",
+    is_directory: bool = False,
+) -> Path: ...
+
+
+@overload
+def assert_safe_output_path(
+    target_path: str | Path | None,
+    label: str = "OutputPath",
+    is_directory: bool = False,
+) -> Path | None: ...
 
 
 def assert_safe_output_path(
@@ -494,7 +512,7 @@ def _assert_no_reparse_points_in_tree(root_work_dir: str, target_dir: str) -> No
 
 def validate_clean_dir(
     target_dir: str | Path | None,
-    protected_paths: list[str | Path] | None = None,
+    protected_paths: Sequence[str | Path] | None = None,
     repo_root: Path | None = None,
 ) -> str | None:
     """Run every `safe_clean_dir` safety check without deleting anything.
@@ -543,7 +561,7 @@ def validate_clean_dir(
 
 def safe_clean_dir(
     target_dir: str | Path | None,
-    protected_paths: list[str | Path] | None = None,
+    protected_paths: Sequence[str | Path] | None = None,
     repo_root: Path | None = None,
 ) -> None:
     """Safely remove `work/` or a subdirectory inside `work/`, tolerating cloud/AV file locks with warning."""
