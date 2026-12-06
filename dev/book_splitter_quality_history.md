@@ -33,10 +33,11 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | Mốc | TOC Exact / F1 (SilentTrunc) | Align ±0p / ±1p (PreTocBleed · SilentHC) | Auto ZoneExact · PageRole | Auto BndF1 ±0p / ±1p | Auto SubClean · Clean | Forced T1 ZoneExact · BndF1 ±1p · Clean | Tốc độ Med / P99 / Max ¹ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | 89,2% / 98,3% (1) | 94,1% / 97,1% (30 · 5) | 55,2% · 97,3% | 87,7% / 90,1% | 86,2% · 40,0% (42/105) | 49,0% · 84,2% · 29,4% (30/102) | 5,66s / 59,01s / 70,82s |
-| **v1.1.70** | **97,1% / 99,2% (0)** | **96,0% / 99,3% (0 · 4)** | **72,4% · 98,8%** | **94,2% / 98,0%** | **89,2% · 56,2% (59/105)** | **73,5% · 97,8% · 59,8% (61/102)** | **4,80s / 38,84s / 57,09s** |
+| v1.1.70 | 97,1% / 99,2% (0) | 96,0% / 99,3% (0 · 4) | 72,4% · 98,8% | 94,2% / 98,0% | 89,2% · 56,2% (59/105) | 73,5% · 97,8% · 59,8% (61/102) | 4,80s / 38,84s / 57,09s |
+| **v1.1.71** | **97,1% / 99,2% (0)** | **96,1% / 99,5% (0 · 4)** | **72,4% · 98,8%** | **94,6% / 98,4%** | **89,7% · 62,9% (66/105)** | **73,5% · 98,0% · 64,7% (66/102)** | **4,67s / 42,98s / 70,92s** |
 
-- Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở cả hai mốc.
-- Số mục `ResolveSplit` tăng từ `1.671 → 2.123` (+452 mục chương cấp 2 được mở khóa ở các sách cấu trúc `Part → Chapter`), trong khi số lỗi nặng `> 1p` giảm từ `49 → 14` (-71%) và `0` hồi quy thật trên toàn bộ 105 cuốn.
+- Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở mọi mốc.
+- Qua `v1.1.70 → v1.1.71`, số mục `ResolveSplit` tăng `2.123 → 2.134` (nhờ mở các vỏ bọc cuối sách), số lỗi lệch nặng `> 1p` tiếp tục giảm `14 → 10`, Auto Clean tăng thêm **+7 cuốn** (`59 → 66/105`) và Forced Tier 1 Clean tăng thêm **+5 cuốn** (`61 → 66/102`) với 0 hồi quy thực sự.
 
 ---
 
@@ -45,9 +46,10 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | Mốc | TOC Exact / F1 (SilentTrunc) | Align ±0p / ±1p (PreTocBleed · SilentHC) | Auto ZoneExact · PageRole | Auto BndF1 ±0p / ±1p · Clean | Forced T1 ZoneExact · PageRole | Forced T1 BndF1 ±0p / ±1p · Clean | Tốc độ Med / Max ¹ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | 100,0% / 100,0% (0) | 96,9% / 98,5% (2 · 0) | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 55,6% · 98,5% | 80,0% / 82,2% · 22,2% (2/9) | 6,45s / 112,26s |
-| **v1.1.70** | **100,0% / 100,0% (0)** | 94,3% / 96,9% (**0** · 4) ² | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 33,3% · **99,5%** ² | **90,3% / 93,5%** · 11,1% (1/9) | **4,28s / 18,48s** |
+| v1.1.70 | 100,0% / 100,0% (0) | 94,3% / 96,9% (0 · 4) ² | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 33,3% · 99,5% ² | 90,3% / 93,5% · 11,1% (1/9) | 4,28s / 18,48s |
+| **v1.1.71** | **100,0% / 100,0% (0)** | **94,4% / 96,9% (0 · 4)** | **60,0% · 99,2%** | **94,2% / 95,2% · 60,0% (6/10)** | **33,3% · 99,5%** | **92,1% / 95,2% · 33,3% (3/9)** | **4,99s / 16,07s** |
 
-- Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở cả hai mốc.
+- Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở mọi mốc.
 
 ¹ **Tốc độ chỉ mang tính tương đối:** đo thời gian cả hai nhánh Auto + Forced Tier 1 cho mỗi cuốn trên cùng máy phát triển; mức tăng tốc chủ yếu đến từ việc tắt cờ `TEXT_PRESERVE_IMAGES` trong `get_text("dict")`.
 
@@ -61,8 +63,10 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | `train` (105 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `16edd79cb3f9` ³ |
 | v1.1.70 | `train` (105 cuốn) | `c253303` | 2026-12-06 | `d756330f3275` | `0054c0012b57` ³ |
+| v1.1.71 | `train` (105 cuốn) | `a3c0545` | 2026-12-06 | `cbe2588abb2b` | `0054c0012b57` ³ |
 | Baseline (`v1.1.69`) | `holdout` (10 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `55605fc2dd20` |
 | v1.1.70 | `holdout` (10 cuốn) | `c253303` | 2026-12-06 | `d756330f3275` | `55605fc2dd20` |
+| v1.1.71 | `holdout` (10 cuốn) | `a3c0545` | 2026-12-06 | `cbe2588abb2b` | `55605fc2dd20` |
 
 ³ Hai mã `dataset_fingerprint_sha256` của tập `train` chỉ khác nhau ở trường siêu dữ liệu `"split"` (đổi tên từ `"holdout"` sang `"train"` khi tách thêm tập `holdout` độc lập 10 cuốn); toàn bộ 105 tệp PDF và mọi ranh giới/nhãn đơn vị bên trong đều giữ nguyên 100%.
 
@@ -70,6 +74,10 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 
 ## Ghi chú cải tiến theo mốc
 
+- **v1.1.71:**
+  - Mở các vỏ bọc cuối sách trần (`Appendices`, `Annexes`, `Back Matter`, `Dissenting Statements`) khi chứa các phụ lục con rõ ràng (giữ chốt chặn với vỏ bọc không đánh chữ cái), truyền `role="back_matter"` xuống toàn bộ mục con và cho phép Case 2 của `_snap_off_by_one_bookmarks` nắn bookmark divider LaTeX bị neo nhầm vào cuối chương trước.
+  - Bổ sung Pass 1 trong `_merge_tiny_parts` để gom các phần nhỏ (`< 5` trang) kề nhau cùng vai trò trước khi Pass 2 nhập phần dư vào láng giềng lớn.
+  - Trích xuất số trang La Mã (`i..lxxx`) trong header/footer vào `hf_labels`, bổ sung khoảng cách trang La Mã vào DP, phân tách trọng số `lbl_score` giữa trang không Ả Rập (`3,2`) và trang Ả Rập (`2,5`), và chiết khấu điểm khi truy vấn 1 từ khớp lọt trong tiêu đề nhiều từ chuyên biệt — nâng `holdout` Auto Clean `40,0% → 60,0%` (+20,0 pp) và Forced Tier 1 Clean `11,1% → 33,3%` (+22,2 pp).
 - **v1.1.70:**
   - Hợp nhất `label + title` (`_entry_full_title`) và sửa regex số chương kèm dấu `:`/`.`, mở khóa nhận diện `Part → Chapter` ở Tầng 1 và bổ sung **Case 3** cho trang ngăn `Part` không nhãn có trang trắng mặt trái (`gap == 2` trên ≥ 60% nhóm thân sách, chặn chương có trang dẫn 1 trang `gap == 1` và chương đánh nhãn `Chapter N`).
   - Căn chỉnh hai pha `_align_primary_entries_two_phase` (căn thân sách trước, rồi giới hạn tiền tố Front Matter hoàn toàn trước trang đầu thân sách) — đưa `PreTocBleed` về **0** trên cả `train` và `holdout`.
