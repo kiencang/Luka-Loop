@@ -40,43 +40,14 @@ def _get_img_src_value(src_match: re.Match[str]) -> str:
     return src_match.group(4) or ""
 
 
-def embed_images_and_package(
-    html_path: str | Path,
+def _embed_local_images_in_html(
+    content: str,
+    base_dir: Path,
     optimize_image_bytes_fn: Callable[[Path, int, int], tuple[bytes, str, int]],
-    out_html_path: str = "",
-    out_pdf_path: str = "",
-    also_pdf: bool = False,
-    preserve_layout: bool = False,
-    quality: int = 95,
-    max_width: int = 1400,
-    clean_dir: str = "",
-    timeout_seconds: int = 60,
-    shell_path: Path | None = None,
-) -> tuple[Path, Path | None]:
-    """Embed & optimize local images in memory, inject reader shell, run Auto-QA, and optionally export PDF."""
-    if quality < 1 or quality > 100:
-        raise ValueError(f"JpegQuality out of valid range (1..100): {quality}")
-    if max_width < 0 or max_width > 10000:
-        raise ValueError(f"MaxImageWidth out of valid range (0..10000): {max_width}")
-    if timeout_seconds < 5 or timeout_seconds > 600:
-        raise ValueError(f"PdfTimeoutSeconds out of range (5..600): {timeout_seconds}")
-
-    assert_local_no_unc_path(html_path, "-HtmlPath")
-    assert_local_no_unc_path(out_html_path, "-OutHtmlPath")
-    assert_local_no_unc_path(out_pdf_path, "-OutPdfPath")
-    assert_local_no_unc_path(clean_dir, "-CleanDir")
-
-    raw_in = str(html_path or "").strip()
-    if not raw_in or not os.path.isfile(raw_in):
-        raise FileNotFoundError(f"HTML file not found: {html_path}")
-    abs_html = Path(os.path.abspath(raw_in))
-    assert_local_no_unc_path(abs_html, "-HtmlPath")
-    html_sz = abs_html.stat().st_size
-    if html_sz > MAX_INPUT_HTML_BYTES:
-        raise ValueError(f"Refusing oversized HTML input ({html_sz:,} bytes > {MAX_INPUT_HTML_BYTES:,} byte limit): {abs_html}")
-    base_dir = abs_html.parent
-    content = abs_html.read_text(encoding="utf-8-sig")
-
+    quality: int,
+    max_width: int,
+) -> tuple[str, dict[str, int]]:
+    """Optimize and inline local `<img>` assets as Base64 data URIs outside ignored HTML regions."""
     opt_cache: dict[str, tuple[str, int, int]] = {}
     stats = {"total": 0, "compressed": 0, "orig_bytes": 0, "final_bytes": 0}
 
@@ -106,26 +77,17 @@ def embed_images_and_package(
         return "<img" + IMG_SRC_RX.sub(_replace_src, img_match.group(1)) + ">"
 
     updated, _ = sub_outside_ignored(content, IMG_TAG_RX, _replace_img_tag)
+    return updated, stats
 
-    shell_injected: list[str] = []
-    if not preserve_layout:
-        updated, shell_injected = inject_reader_shell(updated, shell_path=shell_path)
 
-    updated, guard_injected = inject_mathjax_link_guard(updated)
-
-    updated = updated.replace("\r\n", "\n").replace("\r", "\n")
-    qa_scanner = run_html_qa_check(
-        updated,
-        skip_table_wrapper_check=preserve_layout,
-        shell_path=shell_path,
-        require_mathjax_guard=True,
-    )
-    updated = inject_csp_meta(
-        updated,
-        mathjax_srcs=qa_scanner.mathjax_srcs,
-        inline_script_raw_bodies=qa_scanner.allowed_inline_script_raw_bodies,
-    )
-
+def _resolve_package_output_paths(
+    abs_html: Path,
+    raw_in: str,
+    out_html_path: str,
+    out_pdf_path: str,
+    also_pdf: bool,
+) -> tuple[Path, Path | None, bool]:
+    """Sanitize output HTML/PDF paths and auto-number (`_2`, `_3`) to prevent overwriting existing files."""
     has_explicit_out_html = bool(out_html_path and out_html_path.strip())
     if has_explicit_out_html:
         dest = prepare_sanitized_output_path(out_html_path, label="-OutHtmlPath", expected_ext=".html")
@@ -167,6 +129,69 @@ def embed_images_and_package(
                 pdf_protected = assert_safe_output_path(
                     get_indexed_file_path(pdf_protected, pdf_idx), label="-OutPdfPath", is_directory=False
                 )
+    return dest, pdf_protected, want_pdf
+
+
+def embed_images_and_package(
+    html_path: str | Path,
+    optimize_image_bytes_fn: Callable[[Path, int, int], tuple[bytes, str, int]],
+    out_html_path: str = "",
+    out_pdf_path: str = "",
+    also_pdf: bool = False,
+    preserve_layout: bool = False,
+    quality: int = 95,
+    max_width: int = 1400,
+    clean_dir: str = "",
+    timeout_seconds: int = 60,
+    shell_path: Path | None = None,
+) -> tuple[Path, Path | None]:
+    """Embed & optimize local images in memory, inject reader shell, run Auto-QA, and optionally export PDF."""
+    if quality < 1 or quality > 100:
+        raise ValueError(f"JpegQuality out of valid range (1..100): {quality}")
+    if max_width < 0 or max_width > 10000:
+        raise ValueError(f"MaxImageWidth out of valid range (0..10000): {max_width}")
+    if timeout_seconds < 5 or timeout_seconds > 600:
+        raise ValueError(f"PdfTimeoutSeconds out of range (5..600): {timeout_seconds}")
+
+    assert_local_no_unc_path(html_path, "-HtmlPath")
+    assert_local_no_unc_path(out_html_path, "-OutHtmlPath")
+    assert_local_no_unc_path(out_pdf_path, "-OutPdfPath")
+    assert_local_no_unc_path(clean_dir, "-CleanDir")
+
+    raw_in = str(html_path or "").strip()
+    if not raw_in or not os.path.isfile(raw_in):
+        raise FileNotFoundError(f"HTML file not found: {html_path}")
+    abs_html = Path(os.path.abspath(raw_in))
+    assert_local_no_unc_path(abs_html, "-HtmlPath")
+    html_sz = abs_html.stat().st_size
+    if html_sz > MAX_INPUT_HTML_BYTES:
+        raise ValueError(f"Refusing oversized HTML input ({html_sz:,} bytes > {MAX_INPUT_HTML_BYTES:,} byte limit): {abs_html}")
+    content = abs_html.read_text(encoding="utf-8-sig")
+
+    updated, stats = _embed_local_images_in_html(content, abs_html.parent, optimize_image_bytes_fn, quality, max_width)
+
+    shell_injected: list[str] = []
+    if not preserve_layout:
+        updated, shell_injected = inject_reader_shell(updated, shell_path=shell_path)
+
+    updated, guard_injected = inject_mathjax_link_guard(updated)
+
+    updated = updated.replace("\r\n", "\n").replace("\r", "\n")
+    qa_scanner = run_html_qa_check(
+        updated,
+        skip_table_wrapper_check=preserve_layout,
+        shell_path=shell_path,
+        require_mathjax_guard=True,
+    )
+    updated = inject_csp_meta(
+        updated,
+        mathjax_srcs=qa_scanner.mathjax_srcs,
+        inline_script_raw_bodies=qa_scanner.allowed_inline_script_raw_bodies,
+    )
+
+    dest, pdf_protected, want_pdf = _resolve_package_output_paths(
+        abs_html, raw_in, out_html_path, out_pdf_path, also_pdf
+    )
 
     # Validate -CleanDir before writing anything: a bad value must fail while output\ is still untouched.
     has_clean_dir = bool(clean_dir and clean_dir.strip())

@@ -162,7 +162,7 @@ def html_to_pdf(
             proc = subprocess.Popen(cmd, stdout=fout, stderr=ferr)
             try:
                 proc.wait(timeout=timeout_seconds)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
                 if sys.platform == "win32":
                     subprocess.run(
                         ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
@@ -176,7 +176,9 @@ def html_to_pdf(
                 except OSError:
                     pass
                 _discard_partial_pdf(dest_pdf)
-                raise TimeoutError(f"Headless browser timed out after {timeout_seconds} s while exporting PDF: {dest_pdf}")
+                raise TimeoutError(
+                    f"Headless browser timed out after {timeout_seconds} s while exporting PDF: {dest_pdf}"
+                ) from exc
 
         if not dest_pdf.is_file() or dest_pdf.stat().st_size == 0:
             err_detail = ""

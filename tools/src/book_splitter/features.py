@@ -199,137 +199,140 @@ def _estimate_body_font_size(doc: Any) -> float:
     return float(hist.most_common(1)[0][0])
 
 
+def _extract_page_hf_tokens(lines: list[dict[str, Any]]) -> tuple[float, list[int], set[str]]:
+    """Extract `(max_font, hf_nums, hf_labels)` from running header/footer bands of a single page."""
+    hf_nums: list[int] = []
+    hf_labels: set[str] = set()
+    max_font = 0.0
+    min_y0 = min((ln["y0"] for ln in lines), default=1.0)
+    max_y1 = max((ln["y1"] for ln in lines), default=0.0)
+    for ln in lines:
+        max_font = max(max_font, ln["max_size"])
+        in_band = (
+            ln["y0"] <= 0.14
+            or ln["y1"] >= 0.86
+            or (min_y0 <= 0.25 and (ln["y0"] - min_y0) <= 0.015)
+            or (max_y1 >= 0.75 and (max_y1 - ln["y1"]) <= 0.015)
+        )
+        if not in_band:
+            continue
+        txt = ln["text"].strip()
+        hf_txt = str(ln.get("hf_text") or txt).strip()
+        if len(txt) > 500 or len(hf_txt) > 500:
+            continue
+        m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt) or _STANDALONE_PAGE_NUM_RE.match(hf_txt)
+        if m_standalone:
+            val = int(m_standalone.group(1))
+            if 1 <= val <= 9999:
+                hf_nums.append(val)
+        else:
+            matched_edge = False
+            for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
+                raw_n = m_edge.group(1) or m_edge.group(2)
+                if raw_n:
+                    val = int(raw_n)
+                    if 1 <= val <= 9999:
+                        hf_nums.append(val)
+                        matched_edge = True
+            if not matched_edge:
+                for m_ls in _LETTERSPACED_EDGE_NUM_RE.finditer(hf_txt):
+                    raw_ls = (m_ls.group(1) or m_ls.group(2) or "").replace(" ", "")
+                    if raw_ls.isdigit():
+                        val = int(raw_ls)
+                        if 1 <= val <= 9999:
+                            hf_nums.append(val)
+        for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
+            hf_labels.add(tok.lower())
+        if len(txt) <= 24:
+            m_rom = _STANDALONE_ROMAN_PAGE_RE.match(txt) or _STANDALONE_ROMAN_PAGE_RE.match(hf_txt)
+            if m_rom and _roman_to_int(m_rom.group(1), max_val=80) is not None:
+                hf_labels.add(m_rom.group(1).lower())
+        elif len(hf_txt) <= 200:
+            for m_er in _EDGE_LOWER_ROMAN_PAGE_RE.finditer(hf_txt):
+                raw_r = m_er.group(1) or m_er.group(2)
+                if raw_r and _roman_to_int(raw_r, max_val=80) is not None:
+                    hf_labels.add(raw_r.lower())
+    return max_font, sorted(set(hf_nums)), hf_labels
+
+
+def _extract_page_prominent_headings(
+    lines: list[dict[str, Any]],
+    body_size: float,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Collect and merge prominent 1–3 line top headings plus top body lines for one page."""
+    large_prominent: list[dict[str, Any]] = []
+    bold_prominent: list[dict[str, Any]] = []
+    top_body: list[str] = []
+    for ln in lines:
+        if ln["y0"] > 0.60:
+            continue
+        eff_size = ln["size"]
+        if ln["y0"] < 0.09 and eff_size <= body_size * 1.10:
+            continue
+        if eff_size >= body_size * 1.12:
+            if len(large_prominent) < 16:
+                large_prominent.append(ln)
+        elif ln["bold"] and len(ln["text"]) <= 100:
+            if len(bold_prominent) < 6:
+                bold_prominent.append(ln)
+        elif len(top_body) < 12:
+            top_body.append(ln["text"])
+
+    top_prominent = sorted(large_prominent + bold_prominent, key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
+
+    def _make_heading_item(text_val: str, size_val: float, bold_val: bool, y0_val: float) -> dict[str, Any]:
+        norm = _normalize_text(text_val)
+        norm_ascii = _normalize_text(text_val, strip_accents=True)
+        return {
+            "text": text_val,
+            "norm": norm,
+            "norm_ascii": norm_ascii,
+            "tokens_ascii": frozenset(norm_ascii.split()),
+            "size": size_val,
+            "bold": bold_val,
+            "y0": y0_val,
+        }
+
+    merged_headings: list[dict[str, Any]] = [
+        _make_heading_item(ln["text"], ln["size"], ln["bold"], ln["y0"]) for ln in top_prominent
+    ]
+    for i in range(len(top_prominent) - 1):
+        a = top_prominent[i]
+        b = top_prominent[i + 1]
+        if (b["y0"] - a["y1"]) <= 0.09:
+            comb = f"{a['text']} {b['text']}"
+            merged_headings.append(
+                _make_heading_item(comb, max(a["size"], b["size"]), a["bold"] or b["bold"], a["y0"])
+            )
+        if i + 2 < len(top_prominent):
+            c = top_prominent[i + 2]
+            if (b["y0"] - a["y1"]) <= 0.09 and (c["y0"] - b["y1"]) <= 0.09:
+                comb3 = f"{a['text']} {b['text']} {c['text']}"
+                merged_headings.append(
+                    _make_heading_item(
+                        comb3,
+                        max(a["max_size"], b["max_size"], c["max_size"]),
+                        a["bold"] or b["bold"] or c["bold"],
+                        a["y0"],
+                    )
+                )
+    return merged_headings, top_body
+
+
 def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
     """Single-pass lightweight feature extraction for all pages in the book."""
     body_size = _estimate_body_font_size(doc)
     features: list[dict[str, Any]] = []
     for idx in range(len(doc)):
         lines, _ = _extract_page_lines(doc[idx])
-        hf_nums: list[int] = []
-        hf_labels: set[str] = set()
-        max_font = 0.0
-        min_y0 = min((ln["y0"] for ln in lines), default=1.0)
-        max_y1 = max((ln["y1"] for ln in lines), default=0.0)
-        for ln in lines:
-            max_font = max(max_font, ln["max_size"])
-            # Include standard 14% top/bottom bands PLUS topmost/bottommost text rows on wide-margin books
-            # (e.g. 6x9 trim centered on US Letter/A4 where running headers sit at y0=0.14..0.20).
-            in_band = (
-                ln["y0"] <= 0.14
-                or ln["y1"] >= 0.86
-                or (min_y0 <= 0.25 and (ln["y0"] - min_y0) <= 0.015)
-                or (max_y1 >= 0.75 and (max_y1 - ln["y1"]) <= 0.015)
-            )
-            if in_band:
-                txt = ln["text"].strip()
-                hf_txt = str(ln.get("hf_text") or txt).strip()
-                if len(txt) <= 500 and len(hf_txt) <= 500:
-                    m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt) or _STANDALONE_PAGE_NUM_RE.match(hf_txt)
-                    if m_standalone:
-                        val = int(m_standalone.group(1))
-                        if 1 <= val <= 9999:
-                            hf_nums.append(val)
-                    else:
-                        matched_edge = False
-                        for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
-                            raw_n = m_edge.group(1) or m_edge.group(2)
-                            if raw_n:
-                                val = int(raw_n)
-                                if 1 <= val <= 9999:
-                                    hf_nums.append(val)
-                                    matched_edge = True
-                        # Support letterspaced running-header digits (e.g. "3 8   TITLE" or "TITLE   1 0 9")
-                        if not matched_edge:
-                            for m_ls in _LETTERSPACED_EDGE_NUM_RE.finditer(hf_txt):
-                                raw_ls = (m_ls.group(1) or m_ls.group(2) or "").replace(" ", "")
-                                if raw_ls.isdigit():
-                                    val = int(raw_ls)
-                                    if 1 <= val <= 9999:
-                                        hf_nums.append(val)
-                    # Also capture chapter-page labels like "2-1", "A-3"
-                    for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
-                        hf_labels.add(tok.lower())
-                    # Capture Roman front-matter page numbers (i..lxxx) in header/footer bands
-                    if len(txt) <= 24:
-                        m_rom = _STANDALONE_ROMAN_PAGE_RE.match(txt) or _STANDALONE_ROMAN_PAGE_RE.match(hf_txt)
-                        if m_rom and _roman_to_int(m_rom.group(1), max_val=80) is not None:
-                            hf_labels.add(m_rom.group(1).lower())
-                    elif len(hf_txt) <= 200:
-                        for m_er in _EDGE_LOWER_ROMAN_PAGE_RE.finditer(hf_txt):
-                            raw_r = m_er.group(1) or m_er.group(2)
-                            if raw_r and _roman_to_int(raw_r, max_val=80) is not None:
-                                hf_labels.add(raw_r.lower())
-
-        # Collect prominent lines in top 60% (excluding tiny running headers in top 9%).
-        # Keep all larger-than-body headings (up to 16) and cap body-sized bold lines (up to 6)
-        # so math/textbook pages full of "Theorem"/"Proof"/"Definition" markers stay compact and fast.
-        large_prominent: list[dict[str, Any]] = []
-        bold_prominent: list[dict[str, Any]] = []
-        top_body: list[str] = []
-        for ln in lines:
-            if ln["y0"] > 0.60:
-                continue
-            eff_size = ln["size"]
-            is_running_head = ln["y0"] < 0.09 and eff_size <= body_size * 1.10
-            if is_running_head:
-                continue
-            if eff_size >= body_size * 1.12:
-                if len(large_prominent) < 16:
-                    large_prominent.append(ln)
-            elif ln["bold"] and len(ln["text"]) <= 100:
-                if len(bold_prominent) < 6:
-                    bold_prominent.append(ln)
-            elif len(top_body) < 12:
-                top_body.append(ln["text"])
-
-        top_prominent = sorted(large_prominent + bold_prominent, key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
-
-        # Merge consecutive prominent lines (handles multi-line chapter titles and "Chapter 2\nTitle")
-        def _make_heading_item(text_val: str, size_val: float, bold_val: bool, y0_val: float) -> dict[str, Any]:
-            norm = _normalize_text(text_val)
-            norm_ascii = _normalize_text(text_val, strip_accents=True)
-            return {
-                "text": text_val,
-                "norm": norm,
-                "norm_ascii": norm_ascii,
-                "tokens_ascii": frozenset(norm_ascii.split()),
-                "size": size_val,
-                "bold": bold_val,
-                "y0": y0_val,
-            }
-
-        merged_headings: list[dict[str, Any]] = [
-            _make_heading_item(ln["text"], ln["size"], ln["bold"], ln["y0"]) for ln in top_prominent
-        ]
-        for i in range(len(top_prominent) - 1):
-            a = top_prominent[i]
-            b = top_prominent[i + 1]
-            if (b["y0"] - a["y1"]) <= 0.09:
-                comb = f"{a['text']} {b['text']}"
-                merged_headings.append(
-                    _make_heading_item(comb, max(a["size"], b["size"]), a["bold"] or b["bold"], a["y0"])
-                )
-            if i + 2 < len(top_prominent):
-                c = top_prominent[i + 2]
-                if (b["y0"] - a["y1"]) <= 0.09 and (c["y0"] - b["y1"]) <= 0.09:
-                    comb3 = f"{a['text']} {b['text']} {c['text']}"
-                    merged_headings.append(
-                        _make_heading_item(
-                            comb3,
-                            max(a["max_size"], b["max_size"], c["max_size"]),
-                            a["bold"] or b["bold"] or c["bold"],
-                            a["y0"],
-                        )
-                    )
-
-        # Build compact preview lines (top 12 + bottom 3) for candidate snippets
+        max_font, hf_nums, hf_labels = _extract_page_hf_tokens(lines)
+        merged_headings, top_body = _extract_page_prominent_headings(lines, body_size)
         head_lines = [ln["text"] for ln in lines[:12]]
         tail_lines = [ln["text"] for ln in lines[-3:]] if len(lines) > 12 else []
-
         features.append(
             {
                 "pdf_page": idx + 1,
-                "hf_nums": sorted(set(hf_nums)),
+                "hf_nums": hf_nums,
                 "hf_labels": hf_labels,
                 "headings": merged_headings,
                 "top_body_norm": _normalize_text(" ".join(top_body)),

@@ -1,0 +1,21 @@
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+# Enforce pycodestyle/pyflakes, flake8-bugbear, and McCabe cyclomatic complexity caps
+# across production source code so functions stay modular and easy to reason about.
+select = ["E", "F", "B", "C901"]
+ignore = [
+    "E501",  # line length managed pragmatically (long regexes and Vietnamese messages)
+    "B905",  # intentional adjacent-pair zip(xs, xs[1:]) idioms
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 25
+
+[tool.ruff.lint.per-file-ignores]
+# Preserve untouched DocLayNet-fingerprinted figure_detector module (`_attach_stroke_labels` = 27)
+# and keep tests/dev scripts flexible without unrelated churn.
+"tools/src/figure_detector/pipeline.py" = ["C901"]
+"tests/**" = ["C901", "B007", "B008"]
+"dev/**" = ["C901", "B007", "B023"]

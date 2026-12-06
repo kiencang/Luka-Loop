@@ -376,6 +376,167 @@ def _bootstrap_coarse_offset_model(
     return offset_model
 
 
+def _search_entry_title_hits(
+    entry: dict[str, Any],
+    features: list[dict[str, Any]],
+    body_size: float,
+    eff_offset_model: dict[str, Any],
+    toc_pages: set[int],
+    lo_page: int,
+    hi_page: int,
+    printed_int: int | None,
+    expected_p: int | None,
+    label_pdf_p: int | None,
+    q_info: dict[str, Any],
+) -> tuple[list[tuple[float, bool, int]], int | None]:
+    """Run two-stage title search (local window first, widening globally if < 0.65) and include global_offset safeguard."""
+    title_hits: list[tuple[float, bool, int]] = []
+    scanned_global = False
+    win_lo = lo_page
+    win_hi = hi_page
+    if expected_p is not None:
+        win_lo = max(lo_page, expected_p - 15)
+        win_hi = min(hi_page, expected_p + 15)
+        for p in range(win_lo, win_hi + 1):
+            if p in toc_pages:
+                continue
+            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+            if ts >= 0.30:
+                title_hits.append((ts, prom, p))
+        if max((x[0] for x in title_hits), default=0.0) < 0.65:
+            title_hits.clear()
+            scanned_global = True
+    else:
+        scanned_global = True
+
+    if scanned_global:
+        for p in range(lo_page, hi_page + 1):
+            if p in toc_pages:
+                continue
+            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+            if ts >= 0.30:
+                title_hits.append((ts, prom, p))
+    elif label_pdf_p is not None and label_pdf_p not in toc_pages and not (win_lo <= label_pdf_p <= win_hi):
+        ts, prom = _score_title_on_page(entry, features[label_pdf_p - 1], body_size, q_info=q_info)
+        if ts >= 0.30:
+            title_hits.append((ts, prom, label_pdf_p))
+
+    global_cand: int | None = None
+    g_off_val = eff_offset_model.get("global_offset")
+    if printed_int is not None and g_off_val is not None:
+        cand_g = printed_int + int(g_off_val)
+        if cand_g != expected_p and lo_page <= cand_g <= hi_page and cand_g not in toc_pages:
+            global_cand = cand_g
+            if not scanned_global and (expected_p is None or not (win_lo <= cand_g <= win_hi)):
+                ts, prom = _score_title_on_page(entry, features[cand_g - 1], body_size, q_info=q_info)
+                if ts >= 0.30:
+                    title_hits.append((ts, prom, cand_g))
+
+    title_hits.sort(key=lambda x: (-x[0], x[2]))
+    return title_hits, global_cand
+
+
+def _collect_candidate_pages(
+    entry: dict[str, Any],
+    features: list[dict[str, Any]],
+    body_size: float,
+    toc_pages: set[int],
+    lo_page: int,
+    hi_page: int,
+    expected_p: int | None,
+    global_cand: int | None,
+    label_pdf_p: int | None,
+    printed_lbl: str,
+    title_hits: list[tuple[float, bool, int]],
+    title_score_by_p: dict[int, tuple[float, bool]],
+    q_info: dict[str, Any],
+) -> set[int]:
+    """Assemble the union of offset, label, hf_labels, top title-hit, and emergency fallback candidate pages."""
+    cand_pages: set[int] = set()
+    if expected_p is not None:
+        for p in range(max(lo_page, expected_p - 12), min(hi_page, expected_p + 12) + 1):
+            if p not in toc_pages:
+                cand_pages.add(p)
+    if global_cand is not None:
+        cand_pages.add(global_cand)
+    if label_pdf_p is not None and label_pdf_p not in toc_pages:
+        cand_pages.add(label_pdf_p)
+    if printed_lbl and not printed_lbl.isdigit():
+        for p in range(lo_page, hi_page + 1):
+            if p not in toc_pages and printed_lbl in features[p - 1]["hf_labels"]:
+                cand_pages.add(p)
+                if p not in title_score_by_p:
+                    ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+                    if ts >= 0.30:
+                        title_score_by_p[p] = (ts, prom)
+    for _, _, p in title_hits[:12]:
+        cand_pages.add(p)
+    if not cand_pages:
+        step = max(1, (hi_page - lo_page + 1) // 20)
+        cand_pages.update(p for p in range(lo_page, hi_page + 1, step) if p not in toc_pages)
+        if not cand_pages:
+            for p in range(lo_page, hi_page + 1):
+                if p not in toc_pages:
+                    cand_pages.add(p)
+                    if len(cand_pages) >= 20:
+                        break
+        if not cand_pages:
+            cand_pages.add(lo_page)
+    return cand_pages
+
+
+def _compute_candidate_unary(
+    p: int,
+    feat: dict[str, Any],
+    ts: float,
+    prom: bool,
+    printed_int: int | None,
+    printed_lbl: str,
+    expected_p: int | None,
+    is_anchored: bool,
+    label_pdf_p: int | None,
+) -> dict[str, Any]:
+    """Compute the multi-signal unary score dictionary for one candidate PDF page."""
+    hf_label_hit = bool(printed_lbl and not printed_lbl.isdigit() and printed_lbl in feat["hf_labels"])
+    exact_hf_num = bool(printed_int is not None and printed_int in feat["hf_nums"])
+
+    off_score = 0.0
+    off_diff: int | None = None
+    if expected_p is not None:
+        off_diff = abs(p - expected_p)
+        if off_diff == 0:
+            off_score = 4.2 if is_anchored else 3.2
+        elif off_diff == 1:
+            off_score = 2.6 if is_anchored else 2.0
+        elif off_diff <= 3:
+            off_score = 1.2
+        elif off_diff <= 8:
+            off_score = 0.3
+        else:
+            off_score = -0.8
+
+    lbl_score = (3.2 if expected_p is None else 2.5) if (label_pdf_p == p or hf_label_hit) else 0.0
+    title_pts = ts * (5.5 if prom else 3.5) + (1.8 if (prom and ts >= 0.82) else 0.0)
+    opener_pts = 0.45 if feat["has_large_top_heading"] else 0.0
+    hf_bonus = 0.6 if exact_hf_num else 0.0
+    dense_non_opener_pen = (
+        -1.2 if (ts == 0.0 and not feat["has_large_top_heading"] and len(feat["head_lines"]) >= 10) else 0.0
+    )
+    unary = off_score + lbl_score + title_pts + opener_pts + hf_bonus + dense_non_opener_pen
+
+    return {
+        "pdf_page": p,
+        "unary": unary,
+        "title_score": ts,
+        "prominent_title": prom,
+        "off_diff": off_diff,
+        "is_anchored": is_anchored,
+        "exact_hf_num": exact_hf_num,
+        "label_hit": (label_pdf_p == p or hf_label_hit),
+        "expected_p": expected_p,
+    }
+
+
 def _score_entry_candidates(
     entry: dict[str, Any],
     features: list[dict[str, Any]],
@@ -396,145 +557,27 @@ def _score_entry_candidates(
         if expected_p is not None and not (lo_page <= expected_p <= hi_page):
             expected_p = None
 
-    # Exact native PDF page label hit (works for chapter-numbered pages like "2-1" too!)
     label_pdf_p = doc_labels.get(printed_lbl) if printed_lbl else None
     if label_pdf_p is not None and not (lo_page <= label_pdf_p <= hi_page):
         label_pdf_p = None
 
-    # Two-stage title search: scan local offset window first; widen to full book only when
-    # no offset prediction exists or the local window lacks a strong heading match (< 0.65).
     q_info = _prepare_entry_query(entry)
-    title_hits: list[tuple[float, bool, int]] = []
-    scanned_global = False
-    win_lo = lo_page
-    win_hi = hi_page
-    if expected_p is not None:
-        win_lo = max(lo_page, expected_p - 15)
-        win_hi = min(hi_page, expected_p + 15)
-        for p in range(win_lo, win_hi + 1):
-            if p in toc_pages:
-                continue
-            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
-            if ts >= 0.30:
-                title_hits.append((ts, prom, p))
-        best_local_ts = max((x[0] for x in title_hits), default=0.0)
-        if best_local_ts < 0.65:
-            title_hits.clear()
-            scanned_global = True
-    else:
-        scanned_global = True
-
-    if scanned_global:
-        for p in range(lo_page, hi_page + 1):
-            if p in toc_pages:
-                continue
-            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
-            if ts >= 0.30:
-                title_hits.append((ts, prom, p))
-    elif label_pdf_p is not None and label_pdf_p not in toc_pages and not (win_lo <= label_pdf_p <= win_hi):
-        ts, prom = _score_title_on_page(entry, features[label_pdf_p - 1], body_size, q_info=q_info)
-        if ts >= 0.30:
-            title_hits.append((ts, prom, label_pdf_p))
-
-    # Safeguard: if global_offset predicts a different page than a local anchor, also score & include it
-    global_cand: int | None = None
-    g_off_val = eff_offset_model.get("global_offset")
-    if printed_int is not None and g_off_val is not None:
-        cand_g = printed_int + int(g_off_val)
-        if cand_g != expected_p and lo_page <= cand_g <= hi_page and cand_g not in toc_pages:
-            global_cand = cand_g
-            if not scanned_global and (expected_p is None or not (win_lo <= cand_g <= win_hi)):
-                ts, prom = _score_title_on_page(entry, features[cand_g - 1], body_size, q_info=q_info)
-                if ts >= 0.30:
-                    title_hits.append((ts, prom, cand_g))
-
-    title_hits.sort(key=lambda x: (-x[0], x[2]))
+    title_hits, global_cand = _search_entry_title_hits(
+        entry, features, body_size, eff_offset_model, toc_pages, lo_page, hi_page,
+        printed_int, expected_p, label_pdf_p, q_info,
+    )
     title_score_by_p = {p: (ts, prom) for ts, prom, p in title_hits}
-
-    cand_pages: set[int] = set()
-    if expected_p is not None:
-        for p in range(max(lo_page, expected_p - 12), min(hi_page, expected_p + 12) + 1):
-            if p not in toc_pages:
-                cand_pages.add(p)
-    if global_cand is not None:
-        cand_pages.add(global_cand)
-    if label_pdf_p is not None and label_pdf_p not in toc_pages:
-        cand_pages.add(label_pdf_p)
-    # Include pages whose running header/footer explicitly carries this non-Arabic label (e.g. "vii", "2-1")
-    if printed_lbl and not printed_lbl.isdigit():
-        for p in range(lo_page, hi_page + 1):
-            if p not in toc_pages and printed_lbl in features[p - 1]["hf_labels"]:
-                cand_pages.add(p)
-                if p not in title_score_by_p:
-                    ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
-                    if ts >= 0.30:
-                        title_score_by_p[p] = (ts, prom)
-    for _, _, p in title_hits[:12]:
-        cand_pages.add(p)
-    if not cand_pages:
-        # Emergency fallback: sample evenly so DP never starves
-        step = max(1, (hi_page - lo_page + 1) // 20)
-        for p in range(lo_page, hi_page + 1, step):
-            if p not in toc_pages:
-                cand_pages.add(p)
-        if not cand_pages:
-            for p in range(lo_page, hi_page + 1):
-                if p not in toc_pages:
-                    cand_pages.add(p)
-                    if len(cand_pages) >= 20:
-                        break
-        if not cand_pages:
-            cand_pages.add(lo_page)
-
-    scored_cands: list[dict[str, Any]] = []
-    for p in sorted(cand_pages):
-        feat = features[p - 1]
-        ts, prom = title_score_by_p.get(p, (0.0, False))
-        # Check non-numeric chapter-page label in header/footer (e.g. "2-1")
-        hf_label_hit = bool(printed_lbl and not printed_lbl.isdigit() and printed_lbl in feat["hf_labels"])
-        exact_hf_num = bool(printed_int is not None and printed_int in feat["hf_nums"])
-
-        off_score = 0.0
-        off_diff: int | None = None
-        if expected_p is not None:
-            off_diff = abs(p - expected_p)
-            if off_diff == 0:
-                off_score = 4.2 if is_anchored else 3.2
-            elif off_diff == 1:
-                off_score = 2.6 if is_anchored else 2.0
-            elif off_diff <= 3:
-                off_score = 1.2
-            elif off_diff <= 8:
-                off_score = 0.3
-            else:
-                off_score = -0.8
-
-        lbl_score = (3.2 if expected_p is None else 2.5) if (label_pdf_p == p or hf_label_hit) else 0.0
-        title_pts = ts * (5.5 if prom else 3.5) + (1.8 if (prom and ts >= 0.82) else 0.0)
-        opener_pts = 0.45 if feat["has_large_top_heading"] else 0.0
-        hf_bonus = 0.6 if exact_hf_num else 0.0
-        # Penalize dense non-heading prose pages slightly when no title tokens match, so a near-exact
-        # prominent chapter heading ±1..2p away can override a publisher's printed-TOC page-number typo
-        # without disturbing graphic/sparse chapter openers (`len(head_lines) < 10`).
-        dense_non_opener_pen = (
-            -1.2 if (ts == 0.0 and not feat["has_large_top_heading"] and len(feat["head_lines"]) >= 10) else 0.0
+    cand_pages = _collect_candidate_pages(
+        entry, features, body_size, toc_pages, lo_page, hi_page,
+        expected_p, global_cand, label_pdf_p, printed_lbl, title_hits, title_score_by_p, q_info,
+    )
+    return [
+        _compute_candidate_unary(
+            p, features[p - 1], *title_score_by_p.get(p, (0.0, False)),
+            printed_int, printed_lbl, expected_p, is_anchored, label_pdf_p,
         )
-        unary = off_score + lbl_score + title_pts + opener_pts + hf_bonus + dense_non_opener_pen
-
-        scored_cands.append(
-            {
-                "pdf_page": p,
-                "unary": unary,
-                "title_score": ts,
-                "prominent_title": prom,
-                "off_diff": off_diff,
-                "is_anchored": is_anchored,
-                "exact_hf_num": exact_hf_num,
-                "label_hit": (label_pdf_p == p or hf_label_hit),
-                "expected_p": expected_p,
-            }
-        )
-    return scored_cands
+        for p in sorted(cand_pages)
+    ]
 
 
 def _solve_monotonic_dp(

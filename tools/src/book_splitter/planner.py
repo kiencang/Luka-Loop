@@ -49,110 +49,8 @@ def _is_part_entry(entry: dict[str, Any]) -> bool:
 _CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 
 
-def _merge_tiny_parts(
-    parts: list[dict[str, Any]],
-    total_pages: int,
-    *,
-    min_chapter_pages: int = DEFAULT_MIN_CHAPTER_PAGES,
-    max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
-) -> list[dict[str, Any]]:
-    """Merge parts shorter than `min_chapter_pages` into adjacent same-role neighbors.
-
-    Safeguards:
-    - Never runs on short booklets (`total_pages < MIN_PAGES_FOR_TINY_MERGE`).
-    - Never merges across `front_matter` / `chapter` / `back_matter` boundaries (preserves separate front & back).
-    - Prefers merging backward into the previous same-role part; if first in its role (or backward would exceed
-      `max_chapter_pages`), merges forward into the next same-role part.
-    - Never exceeds `max_chapter_pages` (`100` by default).
-    - Re-numbers sequential `01_`, `02_`, ... prefixes cleanly after merging.
-    """
-    if (
-        min_chapter_pages <= 1
-        or total_pages < constants.MIN_PAGES_FOR_TINY_MERGE
-        or len(parts) <= 2
-    ):
-        return [{k: v for k, v in p.items() if not k.startswith("_")} for p in parts]
-
-    work: list[dict[str, Any]] = []
-    for p in parts:
-        item = dict(p)
-        item["_host_title"] = str(item.get("title") or "")
-        item["_host_pages"] = int(item.get("pages") or 0)
-        item["_all_titles"] = [str(item.get("title") or "")]
-        work.append(item)
-
-    def _combine(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
-        # Dominant contributor (more pages; tie breaks toward left) keeps filename slug, group id, and primary title
-        host = left if int(left["_host_pages"]) >= int(right["_host_pages"]) else right
-        out = dict(host)
-        out["start_page"] = int(left["start_page"])
-        out["end_page"] = int(right["end_page"])
-        out["pages"] = out["end_page"] - out["start_page"] + 1
-        out["auto_subdivided"] = bool(left.get("auto_subdivided") or right.get("auto_subdivided"))
-        out["_absorbed_part_divider"] = bool(left.get("_absorbed_part_divider"))
-        out["_host_title"] = host["_host_title"]
-        out["_host_pages"] = host["_host_pages"]
-        out["_all_titles"] = list(left["_all_titles"]) + list(right["_all_titles"])
-        c_l = left.get("confidence")
-        c_r = right.get("confidence")
-        if c_l is not None and c_r is not None:
-            out["confidence"] = c_l if _CONFIDENCE_RANK.get(c_l, 2) <= _CONFIDENCE_RANK.get(c_r, 2) else c_r
-        elif c_l is not None or c_r is not None:
-            out["confidence"] = c_l or c_r
-        return out
-
-    def _fits(a: dict[str, Any], b: dict[str, Any]) -> bool:
-        if a.get("role") != b.get("role"):
-            return False
-        if max_chapter_pages > 0 and (int(a["pages"]) + int(b["pages"])) > max_chapter_pages:
-            return False
-        return True
-
-    # Pass 1: Coalesce adjacent tiny (< min_chapter_pages) same-role parts with each other first,
-    # so consecutive short sections (e.g. 4p + 4p + 2p + 2p trailing indexes/credits) form their own
-    # clean >= min_chapter_pages group instead of being greedily swallowed into the preceding big part.
-    coalesced = True
-    while coalesced:
-        coalesced = False
-        for i in range(len(work) - 1):
-            left, right = work[i], work[i + 1]
-            if left.get("role") == "front_matter":
-                continue
-            if (
-                int(left["pages"]) < min_chapter_pages
-                and int(right["pages"]) < min_chapter_pages
-                and not right.get("_absorbed_part_divider")
-                and _fits(left, right)
-            ):
-                work[i] = _combine(left, right)
-                work.pop(i + 1)
-                coalesced = True
-                break
-
-    changed = True
-    while changed:
-        changed = False
-        for i, cur in enumerate(work):
-            if cur.get("role") == "front_matter":
-                continue
-            if int(cur["pages"]) >= min_chapter_pages:
-                continue
-            # A tiny opener that absorbed a Part divider (e.g. "Part 2: Protocols" + 1p intro) must merge
-            # FORWARD into the next chapter of the same Part, never backward into the previous Part.
-            can_prev = (not cur.get("_absorbed_part_divider")) and i > 0 and _fits(work[i - 1], cur)
-            can_next = (i + 1) < len(work) and _fits(cur, work[i + 1])
-            if can_prev:
-                work[i - 1] = _combine(work[i - 1], cur)
-                work.pop(i)
-                changed = True
-                break
-            if can_next:
-                work[i] = _combine(cur, work[i + 1])
-                work.pop(i + 1)
-                changed = True
-                break
-
-    # Re-number sequential prefixes cleanly across non-front-matter parts while preserving subsplit group letters
+def _finalize_merged_parts(work: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip internal fields, format merged titles, and re-number sequential prefixes cleanly."""
     group_order: list[int] = []
     group_counts: dict[int, int] = {}
     for item in work:
@@ -195,6 +93,102 @@ def _merge_tiny_parts(
             clean["name"] = f"{prefix}_{_slugify_segment(host_t)}"
         finalized.append(clean)
     return finalized
+
+
+def _merge_tiny_parts(
+    parts: list[dict[str, Any]],
+    total_pages: int,
+    *,
+    min_chapter_pages: int = DEFAULT_MIN_CHAPTER_PAGES,
+    max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
+) -> list[dict[str, Any]]:
+    """Merge parts shorter than `min_chapter_pages` into adjacent same-role neighbors.
+
+    Safeguards:
+    - Never runs on short booklets (`total_pages < MIN_PAGES_FOR_TINY_MERGE`).
+    - Never merges across `front_matter` / `chapter` / `back_matter` boundaries (preserves separate front & back).
+    - Coalesces adjacent tiny same-role parts before absorbing leftovers into larger neighbors.
+    - Never exceeds `max_chapter_pages` (`100` by default).
+    - Re-numbers sequential `01_`, `02_`, ... prefixes cleanly after merging.
+    """
+    if (
+        min_chapter_pages <= 1
+        or total_pages < constants.MIN_PAGES_FOR_TINY_MERGE
+        or len(parts) <= 2
+    ):
+        return [{k: v for k, v in p.items() if not k.startswith("_")} for p in parts]
+
+    work: list[dict[str, Any]] = []
+    for p in parts:
+        item = dict(p)
+        item["_host_title"] = str(item.get("title") or "")
+        item["_host_pages"] = int(item.get("pages") or 0)
+        item["_all_titles"] = [str(item.get("title") or "")]
+        work.append(item)
+
+    def _combine(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
+        host = left if int(left["_host_pages"]) >= int(right["_host_pages"]) else right
+        out = dict(host)
+        out["start_page"] = int(left["start_page"])
+        out["end_page"] = int(right["end_page"])
+        out["pages"] = out["end_page"] - out["start_page"] + 1
+        out["auto_subdivided"] = bool(left.get("auto_subdivided") or right.get("auto_subdivided"))
+        out["_absorbed_part_divider"] = bool(left.get("_absorbed_part_divider"))
+        out["_host_title"] = host["_host_title"]
+        out["_host_pages"] = host["_host_pages"]
+        out["_all_titles"] = list(left["_all_titles"]) + list(right["_all_titles"])
+        c_l = left.get("confidence")
+        c_r = right.get("confidence")
+        if c_l is not None and c_r is not None:
+            out["confidence"] = c_l if _CONFIDENCE_RANK.get(c_l, 2) <= _CONFIDENCE_RANK.get(c_r, 2) else c_r
+        elif c_l is not None or c_r is not None:
+            out["confidence"] = c_l or c_r
+        return out
+
+    def _fits(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        if a.get("role") != b.get("role"):
+            return False
+        return not (max_chapter_pages > 0 and (int(a["pages"]) + int(b["pages"])) > max_chapter_pages)
+
+    # Pass 1: Coalesce adjacent tiny (< min_chapter_pages) same-role parts with each other first.
+    coalesced = True
+    while coalesced:
+        coalesced = False
+        for i in range(len(work) - 1):
+            left, right = work[i], work[i + 1]
+            if (
+                left.get("role") != "front_matter"
+                and int(left["pages"]) < min_chapter_pages
+                and int(right["pages"]) < min_chapter_pages
+                and not right.get("_absorbed_part_divider")
+                and _fits(left, right)
+            ):
+                work[i] = _combine(left, right)
+                work.pop(i + 1)
+                coalesced = True
+                break
+
+    # Pass 2: Absorb remaining tiny parts backward (or forward if first / absorbed divider / overflow).
+    changed = True
+    while changed:
+        changed = False
+        for i, cur in enumerate(work):
+            if cur.get("role") == "front_matter" or int(cur["pages"]) >= min_chapter_pages:
+                continue
+            can_prev = (not cur.get("_absorbed_part_divider")) and i > 0 and _fits(work[i - 1], cur)
+            can_next = (i + 1) < len(work) and _fits(cur, work[i + 1])
+            if can_prev:
+                work[i - 1] = _combine(work[i - 1], cur)
+                work.pop(i)
+                changed = True
+                break
+            if can_next:
+                work[i] = _combine(cur, work[i + 1])
+                work.pop(i + 1)
+                changed = True
+                break
+
+    return _finalize_merged_parts(work)
 
 
 def _dedupe_and_absorb_dividers(

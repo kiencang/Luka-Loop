@@ -36,34 +36,12 @@ from .constants import (
 )
 
 
-def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -> int:
-    """Choose level 1 by default; promote to level 2 when level 1 only holds Part dividers."""
-    _ = total_pages
-    by_level: Counter[int] = Counter(int(e.get("level", 1)) for e in entries)
-    if not by_level:
-        return 1
-    min_lvl = min(by_level)
-    lvl1 = [e for e in entries if int(e.get("level", 1)) == min_lvl]
-    lvl2 = [e for e in entries if int(e.get("level", 1)) == min_lvl + 1]
-    if not lvl2:
-        return min_lvl
-
-    # Case 0: Single root book-title wrapper (e.g. L1="Moby Dick" or "War and Peace" wrapping all L2 chapters)
-    # ALWAYS descend to level 2 regardless of average chapter length.
-    if len(lvl1) == 1 and len(lvl2) >= 2:
-        return min_lvl + 1
-
-    non_fb_lvl1 = [
-        e
-        for e in lvl1
-        if not _FRONT_MATTER_RE.match(_entry_full_title(e))
-        and not _BACK_MATTER_RE.match(_entry_full_title(e))
-    ]
-
-    # Case 1: Explicit Part / Book / Section wrappers (e.g. "Part I", "Phần 1"),
-    # or <=2 non-front/back top-level wrappers whose level-2 children have chapter-sized spans (>= 8p avg).
-    # For "Section N" top-level wrappers (like FJC Benchbook's Section 1..7 wrapping 2-4p 1.01 checklists),
-    # require chapter-sized avg_lvl2 >= 8.0 AND non-decimal child titles before promoting.
+def _is_explicit_part_wrapper_tree(
+    lvl1: list[dict[str, Any]],
+    lvl2: list[dict[str, Any]],
+    non_fb_lvl1: list[dict[str, Any]],
+) -> bool:
+    """Case 1: Explicit Part / Book / Section wrappers or 1–2 top-level containers wrapping chapter-sized L2."""
     part_like = sum(1 for e in lvl1 if _PART_LABEL_RE.match(_entry_full_title(e)))
     section_like = sum(1 for e in lvl1 if _SECTION_LABEL_RE.match(_entry_full_title(e)))
     if (
@@ -74,20 +52,16 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
     ):
         if section_like > 0 and (part_like - section_like) == 0:
             avg_sec_lvl2 = _avg_entry_page_gap(lvl2)
-            dec_sub_cnt = sum(
-                1 for e in lvl2 if re.match(r"^\d+\.\d+\b", _entry_full_title(e))
-            )
+            dec_sub_cnt = sum(1 for e in lvl2 if re.match(r"^\d+\.\d+\b", _entry_full_title(e)))
             if avg_sec_lvl2 is not None and avg_sec_lvl2 >= 8.0 and dec_sub_cnt < max(2, len(lvl2) // 2):
-                return min_lvl + 1
+                return True
         else:
-            return min_lvl + 1
+            return True
     if len(lvl1) <= 3 and len(lvl2) >= 6:
         avg_lvl2 = _avg_entry_page_gap(lvl2)
         if avg_lvl2 is not None and avg_lvl2 >= 8.0:
-            return min_lvl + 1
+            return True
     if 1 <= len(non_fb_lvl1) <= 2 and len(lvl2) >= 4:
-        # 1-2 non-front/back containers (e.g. World Bank L1="Overview", WEF L1="Part I", IPCC L1="Sections")
-        # wrapping numbered L2 chapters/sections.
         numbered_l2 = sum(
             1
             for e in lvl2
@@ -101,52 +75,54 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
         avg_lvl2 = _avg_entry_page_gap(lvl2)
         min_num_req = 2 if len(non_fb_lvl1) == 1 else 3
         if numbered_l2 >= min_num_req and avg_lvl2 is not None and avg_lvl2 >= 8.0:
-            return min_lvl + 1
+            return True
+    return False
 
-    # Case 2: Strict 3-condition structural check for LaTeX-style bare Roman Parts ("I ...", "II ...")
-    #   (a) >= 2 entries in lvl1 form an ordered Roman sequence starting at I (1 -> 2 -> ...)
-    #   (b) compact body top level (<= 15 non-front/back, <= 30 total incl. front/back) and >= 2x lvl2 chapters
-    #   (c) average page span per lvl2 chapter under those Roman Parts >= 8.0p (or >= 5.0p if >= 70% integer chapters)
-    roman_vals: list[int] = []
-    for e in lvl1:
-        rv = _parse_bare_roman_part(_entry_full_title(e))
-        if rv is not None:
-            roman_vals.append(rv)
+
+def _is_bare_roman_part_tree(
+    entries: list[dict[str, Any]],
+    min_lvl: int,
+    lvl1: list[dict[str, Any]],
+    non_fb_lvl1: list[dict[str, Any]],
+) -> bool:
+    """Case 2: Strict 3-condition structural check for LaTeX-style bare Roman Parts (`I ...`, `II ...`)."""
+    roman_vals = [rv for e in lvl1 if (rv := _parse_bare_roman_part(_entry_full_title(e))) is not None]
     expected_rom = 1
     for rv in roman_vals:
         if rv == expected_rom:
             expected_rom += 1
     roman_seq_len = expected_rom - 1
-
-    if (
+    if not (
         roman_seq_len >= 2
         and len(non_fb_lvl1) <= 15
         and len(lvl1) <= 30
         and roman_seq_len >= max(2, len(non_fb_lvl1) // 2)
     ):
-        roman_lvl2: list[dict[str, Any]] = []
-        in_roman_part = False
-        for e in entries:
-            lvl = int(e.get("level", 1))
-            if lvl == min_lvl:
-                in_roman_part = _parse_bare_roman_part(_entry_full_title(e)) is not None
-            elif lvl == min_lvl + 1 and in_roman_part:
-                roman_lvl2.append(e)
-        if len(roman_lvl2) >= max(4, roman_seq_len * 2):
-            avg_rom = _avg_entry_page_gap(roman_lvl2)
-            int_ch_cnt = sum(
-                1
-                for e in roman_lvl2
-                if re.match(r"^(?:(?:chapter|ch\.?)\s+)?\d+(?:[.:]\s*|\s+)\S", _entry_full_title(e), re.IGNORECASE)
-                and not re.match(r"^\d+\.\d+\b", _entry_full_title(e))
-            )
-            min_avg_rom = 5.0 if (int_ch_cnt / float(len(roman_lvl2))) >= 0.70 else 8.0
-            if avg_rom is not None and avg_rom >= min_avg_rom:
-                return min_lvl + 1
+        return False
 
-    # Case 3: Unlabeled 2-page Part dividers (recto Part title page + blank verso before first L2 child,
-    # e.g. bookmarks stripped "Part I" prefix). Require `gap == 2` on >=60% of body L1 nodes (distinguishing
-    # true Part dividers from chapters whose 1-page intro precedes Section 1.1 with `gap == 1`).
+    roman_lvl2: list[dict[str, Any]] = []
+    in_roman_part = False
+    for e in entries:
+        lvl = int(e.get("level", 1))
+        if lvl == min_lvl:
+            in_roman_part = _parse_bare_roman_part(_entry_full_title(e)) is not None
+        elif lvl == min_lvl + 1 and in_roman_part:
+            roman_lvl2.append(e)
+    if len(roman_lvl2) < max(4, roman_seq_len * 2):
+        return False
+    avg_rom = _avg_entry_page_gap(roman_lvl2)
+    int_ch_cnt = sum(
+        1
+        for e in roman_lvl2
+        if re.match(r"^(?:(?:chapter|ch\.?)\s+)?\d+(?:[.:]\s*|\s+)\S", _entry_full_title(e), re.IGNORECASE)
+        and not re.match(r"^\d+\.\d+\b", _entry_full_title(e))
+    )
+    min_avg_rom = 5.0 if (int_ch_cnt / float(len(roman_lvl2))) >= 0.70 else 8.0
+    return avg_rom is not None and avg_rom >= min_avg_rom
+
+
+def _is_unlabeled_gap2_part_tree(entries: list[dict[str, Any]], min_lvl: int) -> bool:
+    """Case 3: Unlabeled 2-page Part dividers (recto title + blank verso before first L2 child, `gap == 2`)."""
     body_l1_groups: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     cur_p_node: dict[str, Any] | None = None
     cur_children: list[dict[str, Any]] = []
@@ -169,9 +145,7 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
     unlabeled_l2: list[dict[str, Any]] = []
     for p_node, chs in body_l1_groups:
         pt = _entry_full_title(p_node)
-        if _FRONT_MATTER_RE.match(pt) or _BACK_MATTER_RE.match(pt):
-            continue
-        if not chs:
+        if not chs or _FRONT_MATTER_RE.match(pt) or _BACK_MATTER_RE.match(pt):
             continue
         body_with_children += 1
         if re.match(r"^(?:chapter|ch\.|chương|chuong)\s+", pt, re.IGNORECASE):
@@ -183,19 +157,13 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
             or re.match(r"^\d+(?:\.|:)?\s+", pt)
             or re.match(r"^introduction\b", pt, re.IGNORECASE)
         )
-        if (
-            not looks_ch
-            and len(chs) >= 2
-            and p_pg is not None
-            and c0_pg is not None
-            and 1 <= (c0_pg - p_pg) <= 2
-        ):
+        if not looks_ch and len(chs) >= 2 and p_pg is not None and c0_pg is not None and 1 <= (c0_pg - p_pg) <= 2:
             unlabeled_dividers += 1
             if (c0_pg - p_pg) == 2:
                 gap2_dividers += 1
             unlabeled_l2.extend(chs)
 
-    if (
+    if not (
         explicit_ch_l1 < 2
         and unlabeled_dividers >= 3
         and body_with_children > 0
@@ -203,12 +171,203 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
         and (gap2_dividers / float(body_with_children)) >= 0.60
         and len(unlabeled_l2) >= unlabeled_dividers * 2
     ):
-        dec_l2 = sum(1 for e in unlabeled_l2 if re.match(r"^\d+\.\d+\b", _entry_full_title(e)))
-        avg_u2 = _avg_entry_page_gap(unlabeled_l2)
-        if (dec_l2 / float(len(unlabeled_l2))) < 0.30 and avg_u2 is not None and avg_u2 >= 8.0:
-            return min_lvl + 1
+        return False
+    dec_l2 = sum(1 for e in unlabeled_l2 if re.match(r"^\d+\.\d+\b", _entry_full_title(e)))
+    avg_u2 = _avg_entry_page_gap(unlabeled_l2)
+    return (dec_l2 / float(len(unlabeled_l2))) < 0.30 and avg_u2 is not None and avg_u2 >= 8.0
 
+
+def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -> int:
+    """Choose level 1 by default; promote to level 2 when level 1 only holds Part dividers."""
+    _ = total_pages
+    by_level: Counter[int] = Counter(int(e.get("level", 1)) for e in entries)
+    if not by_level:
+        return 1
+    min_lvl = min(by_level)
+    lvl1 = [e for e in entries if int(e.get("level", 1)) == min_lvl]
+    lvl2 = [e for e in entries if int(e.get("level", 1)) == min_lvl + 1]
+    if not lvl2:
+        return min_lvl
+
+    # Case 0: Single root book-title wrapper ALWAYS descends to level 2.
+    if len(lvl1) == 1 and len(lvl2) >= 2:
+        return min_lvl + 1
+
+    non_fb_lvl1 = [
+        e
+        for e in lvl1
+        if not _FRONT_MATTER_RE.match(_entry_full_title(e))
+        and not _BACK_MATTER_RE.match(_entry_full_title(e))
+    ]
+    if (
+        _is_explicit_part_wrapper_tree(lvl1, lvl2, non_fb_lvl1)
+        or _is_bare_roman_part_tree(entries, min_lvl, lvl1, non_fb_lvl1)
+        or _is_unlabeled_gap2_part_tree(entries, min_lvl)
+    ):
+        return min_lvl + 1
     return min_lvl
+
+
+def _emit_unwrapped_back_wrapper(
+    wrapper: dict[str, Any],
+    desc: list[dict[str, Any]],
+    child_lvl: int,
+    primaries: list[dict[str, Any]],
+    subs: list[dict[str, Any]],
+) -> None:
+    """Emit a bare back-matter wrapper as a divider and promote its direct children with `role='back_matter'`."""
+    direct = [d for d in desc if int(d.get("level", 1)) == child_lvl]
+    d_pages = [int(d.get("pdf_page", 0)) for d in direct if int(d.get("pdf_page", 0)) > 0]
+    p_div = dict(wrapper)
+    p_div["is_part_divider"] = True
+    p_div["role"] = "back_matter"
+    p_div["_has_own_children"] = True
+    p_div["_first_child_page"] = min(d_pages) if d_pages else None
+    primaries.append(p_div)
+    cur_child: dict[str, Any] | None = None
+    for d in desc:
+        dlvl = int(d.get("level", 1))
+        if dlvl == child_lvl:
+            c_item = dict(d)
+            c_item["role"] = "back_matter"
+            c_item["_has_own_children"] = False
+            c_item["_first_child_page"] = None
+            primaries.append(c_item)
+            cur_child = c_item
+        elif dlvl == child_lvl + 1:
+            if cur_child is not None:
+                cur_child["_has_own_children"] = True
+                cp = int(d.get("pdf_page", 0))
+                if cp > 0 and (cur_child["_first_child_page"] is None or cp < cur_child["_first_child_page"]):
+                    cur_child["_first_child_page"] = cp
+            sub_item = dict(d)
+            sub_item["sub_depth"] = 1
+            subs.append(sub_item)
+
+
+def _extract_primary_at_min_level(
+    entries: list[dict[str, Any]],
+    primary_lvl: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract primaries and subsections when `primary_lvl <= min_lvl` (unwrapping explicit back-matter containers)."""
+    primaries: list[dict[str, Any]] = []
+    subs: list[dict[str, Any]] = []
+    idx0 = 0
+    n0 = len(entries)
+    while idx0 < n0:
+        if int(entries[idx0].get("level", 1)) != primary_lvl:
+            idx0 += 1
+            continue
+        p_node = entries[idx0]
+        idx0 += 1
+        desc0: list[dict[str, Any]] = []
+        while idx0 < n0 and int(entries[idx0].get("level", 1)) > primary_lvl:
+            desc0.append(entries[idx0])
+            idx0 += 1
+        direct0 = [d for d in desc0 if int(d.get("level", 1)) == primary_lvl + 1]
+        p_title0 = _entry_full_title(p_node)
+        explicit_app_cnt = sum(1 for d in direct0 if _EXPLICIT_APPENDIX_CHILD_RE.match(_entry_full_title(d)))
+        if _BACK_WRAPPER_UNWRAP_RE.match(p_title0) and len(direct0) >= 2 and explicit_app_cnt >= 2:
+            _emit_unwrapped_back_wrapper(p_node, desc0, primary_lvl + 1, primaries, subs)
+        else:
+            item = dict(p_node)
+            item["_has_own_children"] = bool(direct0)
+            d_pages = [int(d.get("pdf_page", 0)) for d in direct0 if int(d.get("pdf_page", 0)) > 0]
+            item["_first_child_page"] = min(d_pages) if d_pages else None
+            primaries.append(item)
+            for d in desc0:
+                dlvl = int(d.get("level", 1))
+                if dlvl == primary_lvl + 1:
+                    sub_item = dict(d)
+                    sub_item["sub_depth"] = 1
+                    subs.append(sub_item)
+                elif dlvl == primary_lvl + 2:
+                    sub_item = dict(d)
+                    sub_item["sub_depth"] = 2
+                    subs.append(sub_item)
+    return _demote_repeated_chapter_end_sections(_merge_split_chapter_bookmarks(primaries), subs)
+
+
+def _should_unwrap_parent(
+    parent: dict[str, Any],
+    direct: list[dict[str, Any]],
+    is_single_root_wrapper: bool,
+    has_labeled_parts: bool,
+) -> tuple[bool, bool]:
+    """Decide whether a `parent_lvl` node should be unwrapped into its `direct` children and whether it is back matter."""
+    p_title = _entry_full_title(parent)
+    is_back_parent = bool(_BACK_MATTER_RE.match(p_title))
+    is_back_wrapper = bool(_BACK_WRAPPER_UNWRAP_RE.match(p_title))
+    is_fb = bool(_FRONT_MATTER_RE.match(p_title) or is_back_parent)
+    is_labeled_part = bool(_PART_LABEL_RE.match(p_title) or (_parse_bare_roman_part(p_title) is not None))
+
+    if is_single_root_wrapper:
+        unwrap_parent = bool(direct)
+    elif is_back_wrapper and len(direct) >= 2:
+        unwrap_parent = True
+    elif has_labeled_parts:
+        unwrap_parent = bool(direct and is_labeled_part and not is_fb)
+    else:
+        decimal_sub_cnt = sum(1 for d in direct if re.match(r"^\d+\.\d+\b", _entry_full_title(d)))
+        looks_like_chapter = bool(
+            _EXPLICIT_CHAPTER_OR_PART_RE.match(p_title)
+            or re.match(r"^\d+(?:\.|:)?\s+", p_title)
+            or re.match(r"^introduction\b", p_title, re.IGNORECASE)
+        )
+        unwrap_parent = bool(
+            direct and not is_fb and not looks_like_chapter and decimal_sub_cnt < max(1, len(direct) // 2)
+        )
+    return unwrap_parent, is_back_parent
+
+
+def _emit_unwrapped_parent_children(
+    desc: list[dict[str, Any]],
+    primary_lvl: int,
+    is_single_root_wrapper: bool,
+    is_back_parent: bool,
+    primaries: list[dict[str, Any]],
+    subs: list[dict[str, Any]],
+) -> None:
+    """Emit children of an unwrapped parent node, also unwrapping nested explicit back-matter containers."""
+    d_idx = 0
+    while d_idx < len(desc):
+        d = desc[d_idx]
+        dlvl = int(d.get("level", 1))
+        d_idx += 1
+        if dlvl != primary_lvl:
+            continue
+        sub_block: list[dict[str, Any]] = []
+        while d_idx < len(desc) and int(desc[d_idx].get("level", 1)) > primary_lvl:
+            sub_block.append(desc[d_idx])
+            d_idx += 1
+        d_title = _entry_full_title(d)
+        direct_g = [g for g in sub_block if int(g.get("level", 1)) == primary_lvl + 1]
+        exp_app_g = sum(1 for g in direct_g if _EXPLICIT_APPENDIX_CHILD_RE.match(_entry_full_title(g)))
+        if (
+            is_single_root_wrapper
+            and _BACK_WRAPPER_UNWRAP_RE.match(d_title)
+            and len(direct_g) >= 2
+            and exp_app_g >= 2
+        ):
+            _emit_unwrapped_back_wrapper(d, sub_block, primary_lvl + 1, primaries, subs)
+        else:
+            d_item = dict(d)
+            if is_back_parent:
+                d_item["role"] = "back_matter"
+            d_item["_has_own_children"] = bool(direct_g)
+            gp_nums = [int(g.get("pdf_page", 0)) for g in direct_g if int(g.get("pdf_page", 0)) > 0]
+            d_item["_first_child_page"] = min(gp_nums) if gp_nums else None
+            primaries.append(d_item)
+            for g in sub_block:
+                glvl = int(g.get("level", 1))
+                if glvl == primary_lvl + 1:
+                    g_item = dict(g)
+                    g_item["sub_depth"] = 1
+                    subs.append(g_item)
+                elif glvl == primary_lvl + 2:
+                    gg_item = dict(g)
+                    gg_item["sub_depth"] = 2
+                    subs.append(gg_item)
 
 
 def _extract_primary_and_subs(
@@ -220,70 +379,7 @@ def _extract_primary_and_subs(
         return [], []
     min_lvl = min(int(e.get("level", 1)) for e in entries)
     if primary_lvl <= min_lvl:
-        primaries: list[dict[str, Any]] = []
-        subs: list[dict[str, Any]] = []
-        # Group entries by primary_lvl parent so bare `Appendices`/`Annexes` wrappers containing >=2 explicit
-        # Appendix/Annex/lettered children (e.g. "Appendix A", "B. ...", "Annex A..E") unwrap cleanly with
-        # `role="back_matter"`, while preserving non-lettered PreTeXt wrappers like "Selected Hints/Solutions".
-        idx0 = 0
-        n0 = len(entries)
-        while idx0 < n0:
-            if int(entries[idx0].get("level", 1)) != primary_lvl:
-                idx0 += 1
-                continue
-            p_node = entries[idx0]
-            idx0 += 1
-            desc0: list[dict[str, Any]] = []
-            while idx0 < n0 and int(entries[idx0].get("level", 1)) > primary_lvl:
-                desc0.append(entries[idx0])
-                idx0 += 1
-            direct0 = [d for d in desc0 if int(d.get("level", 1)) == primary_lvl + 1]
-            p_title0 = _entry_full_title(p_node)
-            explicit_app_cnt = sum(1 for d in direct0 if _EXPLICIT_APPENDIX_CHILD_RE.match(_entry_full_title(d)))
-            if _BACK_WRAPPER_UNWRAP_RE.match(p_title0) and len(direct0) >= 2 and explicit_app_cnt >= 2:
-                d_pages0 = [int(d.get("pdf_page", 0)) for d in direct0 if int(d.get("pdf_page", 0)) > 0]
-                p_div0 = dict(p_node)
-                p_div0["is_part_divider"] = True
-                p_div0["role"] = "back_matter"
-                p_div0["_has_own_children"] = True
-                p_div0["_first_child_page"] = min(d_pages0) if d_pages0 else None
-                primaries.append(p_div0)
-                cur_child0: dict[str, Any] | None = None
-                for d in desc0:
-                    dlvl = int(d.get("level", 1))
-                    if dlvl == primary_lvl + 1:
-                        c_item = dict(d)
-                        c_item["role"] = "back_matter"
-                        c_item["_has_own_children"] = False
-                        c_item["_first_child_page"] = None
-                        primaries.append(c_item)
-                        cur_child0 = c_item
-                    elif dlvl == primary_lvl + 2:
-                        if cur_child0 is not None:
-                            cur_child0["_has_own_children"] = True
-                            cp = int(d.get("pdf_page", 0))
-                            if cp > 0 and (cur_child0["_first_child_page"] is None or cp < cur_child0["_first_child_page"]):
-                                cur_child0["_first_child_page"] = cp
-                        sub_item = dict(d)
-                        sub_item["sub_depth"] = 1
-                        subs.append(sub_item)
-            else:
-                item = dict(p_node)
-                item["_has_own_children"] = bool(direct0)
-                d_pages = [int(d.get("pdf_page", 0)) for d in direct0 if int(d.get("pdf_page", 0)) > 0]
-                item["_first_child_page"] = min(d_pages) if d_pages else None
-                primaries.append(item)
-                for d in desc0:
-                    dlvl = int(d.get("level", 1))
-                    if dlvl == primary_lvl + 1:
-                        sub_item = dict(d)
-                        sub_item["sub_depth"] = 1
-                        subs.append(sub_item)
-                    elif dlvl == primary_lvl + 2:
-                        sub_item = dict(d)
-                        sub_item["sub_depth"] = 2
-                        subs.append(sub_item)
-        return _demote_repeated_chapter_end_sections(_merge_split_chapter_bookmarks(primaries), subs)
+        return _extract_primary_at_min_level(entries, primary_lvl)
 
     parent_lvl = primary_lvl - 1
     primaries: list[dict[str, Any]] = []
@@ -298,7 +394,6 @@ def _extract_primary_and_subs(
     idx = 0
     n = len(entries)
     cur_pre: dict[str, Any] | None = None
-    # Any primary-level entries before the first parent_lvl node
     while idx < n and int(entries[idx].get("level", 1)) != parent_lvl:
         lvl = int(entries[idx].get("level", 1))
         if lvl == primary_lvl:
@@ -328,40 +423,9 @@ def _extract_primary_and_subs(
 
         direct = [d for d in desc if int(d.get("level", 1)) == primary_lvl]
         grand = [d for d in desc if int(d.get("level", 1)) == primary_lvl + 1]
-        p_title = _entry_full_title(parent)
-        is_back_parent = bool(_BACK_MATTER_RE.match(p_title))
-        is_back_wrapper = bool(_BACK_WRAPPER_UNWRAP_RE.match(p_title))
-        is_fb = bool(_FRONT_MATTER_RE.match(p_title) or is_back_parent)
-        is_labeled_part = bool(_PART_LABEL_RE.match(p_title) or (_parse_bare_roman_part(p_title) is not None))
-
-        if is_single_root_wrapper:
-            unwrap_parent = bool(direct)
-        elif is_back_wrapper and len(direct) >= 2:
-            # Bare back-matter container ("Appendices", "Annexes", "Back Matter", "Dissenting Statements")
-            # wrapping >=2 direct primary-level back-matter units in a Part->Chapter book -> unwrap & tag role!
-            unwrap_parent = True
-        elif has_labeled_parts:
-            # In mixed-level trees (e.g. Chapter 1 "Introduction" at L1 before "Part I"),
-            # ONLY unwrap genuine Part wrappers; keep standalone L1 chapters intact and route their L2 children to subs.
-            unwrap_parent = bool(direct and is_labeled_part and not is_fb)
-        else:
-            decimal_sub_cnt = sum(
-                1 for d in direct if re.match(r"^\d+\.\d+\b", _entry_full_title(d))
-            )
-            looks_like_chapter = bool(
-                _EXPLICIT_CHAPTER_OR_PART_RE.match(p_title)
-                or re.match(r"^\d+(?:\.|:)?\s+", p_title)
-                or re.match(r"^introduction\b", p_title, re.IGNORECASE)
-            )
-            unwrap_parent = bool(
-                direct and not is_fb and not looks_like_chapter and decimal_sub_cnt < max(1, len(direct) // 2)
-            )
+        unwrap_parent, is_back_parent = _should_unwrap_parent(parent, direct, is_single_root_wrapper, has_labeled_parts)
 
         if unwrap_parent:
-            # For a single root book-title wrapper (e.g. L1="War and Peace" / "Moby Dick" at p.1),
-            # drop the root title node so pages before its first child cleanly form `00_front_matter`.
-            # For real Part dividers (Part I, Part II, Overview...) or bare back-matter wrappers, emit as a
-            # divider so 0-2p dividers absorb cleanly into the first child while >2p intros remain preserved.
             if not is_single_root_wrapper:
                 p_div = dict(parent)
                 p_div["is_part_divider"] = True
@@ -371,74 +435,8 @@ def _extract_primary_and_subs(
                     p_div["_has_own_children"] = bool(direct)
                     p_div["_first_child_page"] = min(direct_pages) if direct_pages else None
                 primaries.append(p_div)
-            # Inside a single-root wrapper (e.g. L1=Book, L2=Annexes, L3=Annex A..E), also unwrap bare
-            # back-matter containers at `primary_lvl` whose direct `primary_lvl+1` children are explicit Annex/Appendix.
-            d_idx = 0
-            while d_idx < len(desc):
-                d = desc[d_idx]
-                dlvl = int(d.get("level", 1))
-                d_idx += 1
-                if dlvl != primary_lvl:
-                    continue
-                sub_block: list[dict[str, Any]] = []
-                while d_idx < len(desc) and int(desc[d_idx].get("level", 1)) > primary_lvl:
-                    sub_block.append(desc[d_idx])
-                    d_idx += 1
-                d_title = _entry_full_title(d)
-                direct_g = [g for g in sub_block if int(g.get("level", 1)) == primary_lvl + 1]
-                exp_app_g = sum(1 for g in direct_g if _EXPLICIT_APPENDIX_CHILD_RE.match(_entry_full_title(g)))
-                if (
-                    is_single_root_wrapper
-                    and _BACK_WRAPPER_UNWRAP_RE.match(d_title)
-                    and len(direct_g) >= 2
-                    and exp_app_g >= 2
-                ):
-                    g_pages = [int(g.get("pdf_page", 0)) for g in direct_g if int(g.get("pdf_page", 0)) > 0]
-                    d_div = dict(d)
-                    d_div["is_part_divider"] = True
-                    d_div["role"] = "back_matter"
-                    d_div["_has_own_children"] = True
-                    d_div["_first_child_page"] = min(g_pages) if g_pages else None
-                    primaries.append(d_div)
-                    cur_g_prim: dict[str, Any] | None = None
-                    for g in sub_block:
-                        glvl = int(g.get("level", 1))
-                        if glvl == primary_lvl + 1:
-                            gp = dict(g)
-                            gp["role"] = "back_matter"
-                            gp["_has_own_children"] = False
-                            gp["_first_child_page"] = None
-                            primaries.append(gp)
-                            cur_g_prim = gp
-                        elif glvl == primary_lvl + 2:
-                            if cur_g_prim is not None:
-                                cur_g_prim["_has_own_children"] = True
-                                cp = int(g.get("pdf_page", 0))
-                                if cp > 0 and (cur_g_prim["_first_child_page"] is None or cp < cur_g_prim["_first_child_page"]):
-                                    cur_g_prim["_first_child_page"] = cp
-                            g_sub = dict(g)
-                            g_sub["sub_depth"] = 1
-                            subs.append(g_sub)
-                else:
-                    d_item = dict(d)
-                    if is_back_parent:
-                        d_item["role"] = "back_matter"
-                    d_item["_has_own_children"] = bool(direct_g)
-                    gp_nums = [int(g.get("pdf_page", 0)) for g in direct_g if int(g.get("pdf_page", 0)) > 0]
-                    d_item["_first_child_page"] = min(gp_nums) if gp_nums else None
-                    primaries.append(d_item)
-                    for g in sub_block:
-                        glvl = int(g.get("level", 1))
-                        if glvl == primary_lvl + 1:
-                            g_item = dict(g)
-                            g_item["sub_depth"] = 1
-                            subs.append(g_item)
-                        elif glvl == primary_lvl + 2:
-                            gg_item = dict(g)
-                            gg_item["sub_depth"] = 2
-                            subs.append(gg_item)
+            _emit_unwrapped_parent_children(desc, primary_lvl, is_single_root_wrapper, is_back_parent, primaries, subs)
         else:
-            # Standalone lvl1 section (Front Matter, Chapter 1 Introduction, Solutions, Appendix, Index)
             p_item = dict(parent)
             p_item["_has_own_children"] = bool(direct)
             direct_pages = [int(d.get("pdf_page", 0)) for d in direct if int(d.get("pdf_page", 0)) > 0]
@@ -617,6 +615,22 @@ def _cached_lines_match_heading(
     return False
 
 
+def _find_top_heading_in_range(
+    lo_p: int,
+    hi_p: int,
+    title: str,
+    get_page_data: Any,
+) -> int | None:
+    """Return the first page in `[lo_p, hi_p]` with a crisp top heading matching `title`, or `None`."""
+    for cand_p in range(lo_p, hi_p + 1):
+        c_data = get_page_data(cand_p)
+        if c_data is None:
+            return None
+        if _cached_lines_match_heading(c_data[1], title, top_only=True):
+            return cand_p
+    return None
+
+
 def _snap_off_by_one_bookmarks(
     doc: Any,
     primaries: list[dict[str, Any]],
@@ -657,8 +671,7 @@ def _snap_off_by_one_bookmarks(
         )
         if is_part_div and not is_bare_back_div:
             continue
-        is_bm = bool(_BACK_MATTER_RE.match(title)) or bool(_BACK_MATTER_INDEX_SUFFIX_RE.match(title))
-        if not is_bm:
+        if not (_BACK_MATTER_RE.match(title) or _BACK_MATTER_INDEX_SUFFIX_RE.match(title)):
             continue
 
         p = int(entry["pdf_page"])
@@ -667,7 +680,6 @@ def _snap_off_by_one_bookmarks(
 
         t_key = _normalize_text(title, strip_accents=True)
         prev_p = int(out[idx - 1]["pdf_page"]) if idx > 0 else 0
-        # Skip identical consecutive/repeated duplicate-title collisions on the same broken page (outline bomb guard)
         if idx > 0 and p <= prev_p and (t_key, p) in seen_collisions:
             continue
 
@@ -678,38 +690,23 @@ def _snap_off_by_one_bookmarks(
         if _cached_lines_match_heading(cur_lines, title, top_only=False):
             continue
 
-        # Unwrapped bare back-matter divider (e.g. LaTeX "Appendices" anchored on last prose page of previous
-        # chapter right before its unwrapped L2 child at p+1/p+2): apply ONLY Case 2 snap to `_first_child_page`.
         if is_bare_back_div:
             first_child_p = entry.get("_first_child_page")
             if first_child_p is not None and p < int(first_child_p) <= p + 2 and cur_chars >= 80:
                 entry["pdf_page"] = int(first_child_p)
             continue
 
-        # Upper bound: strictly before the next primary bookmark that sits strictly after `p`
-        upper_bound = total_pages
-        for nxt in out[idx + 1 :]:
-            np = int(nxt["pdf_page"])
-            if np > p:
-                upper_bound = np - 1
-                break
+        upper_bound = next((int(nxt["pdf_page"]) - 1 for nxt in out[idx + 1 :] if int(nxt["pdf_page"]) > p), total_pages)
 
-        # Case 1: Duplicate broken anchor collision (e.g. Index & Bibliography both anchored to last Appendix page)
+        # Case 1: Duplicate broken anchor collision (e.g. Index & Bibliography anchored to last Appendix page)
         if idx > 0 and p <= prev_p and prev_p < upper_bound:
             seen_collisions.add((t_key, p))
-            scan_hi = min(upper_bound, prev_p + 60)
-            for cand_p in range(prev_p + 1, scan_hi + 1):
-                c_data = _get_page_data(cand_p)
-                if c_data is None:
-                    break
-                if _cached_lines_match_heading(c_data[1], title, top_only=True):
-                    entry["pdf_page"] = cand_p
-                    break
+            found_p = _find_top_heading_in_range(prev_p + 1, min(upper_bound, prev_p + 60), title, _get_page_data)
+            if found_p is not None:
+                entry["pdf_page"] = found_p
             continue
 
-        # Case 2: Bare wrapper back-matter bookmark (e.g. "Appendices" / "Back Matter", NOT a titled
-        # "Appendix D ...") sitting on last prose page of previous chapter right before its own first direct
-        # child bookmark at p+1 or p+2 (never fires if its own child already starts on `p`).
+        # Case 2: Bare wrapper back-matter bookmark sitting on dense prose right before its first child at p+1..p+2
         first_child_p = entry.get("_first_child_page")
         if (
             _BARE_WRAPPER_BACK_RE.match(title)
@@ -721,23 +718,12 @@ def _snap_off_by_one_bookmarks(
             continue
 
         # Case 3: Standard LaTeX off-by-1/2 snap (heading absent on p, crisp top heading on p+1 or p+2)
-        snapped_c3 = False
-        for cand_p in (p + 1, p + 2):
-            if cand_p > upper_bound:
-                break
-            c_data = _get_page_data(cand_p)
-            if c_data is None:
-                break
-            if _cached_lines_match_heading(c_data[1], title, top_only=True):
-                entry["pdf_page"] = cand_p
-                snapped_c3 = True
-                break
-        if snapped_c3:
+        found_c3 = _find_top_heading_in_range(p + 1, min(upper_bound, p + 2), title, _get_page_data)
+        if found_c3 is not None:
+            entry["pdf_page"] = found_c3
             continue
 
-        # Case 4: Phantom Pandoc/R Bookdown `# (APPENDIX) Appendix {-}` placeholder anchored onto a
-        # subsection page of the preceding chapter (never owns direct children, sits within 1..15p of the
-        # next real primary entry, and has no "Appendix"/"Appendices" heading on p..p+2).
+        # Case 4: Phantom Pandoc/R Bookdown `# (APPENDIX) Appendix {-}` placeholder anchored onto a subsection page
         next_primary_p = int(out[idx + 1]["pdf_page"]) if idx + 1 < len(out) else 0
         if (
             idx > 0
