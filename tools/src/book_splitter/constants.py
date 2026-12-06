@@ -144,7 +144,7 @@ _EXPLICIT_CHAPTER_OR_PART_RE = re.compile(
     rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})\b",
     re.IGNORECASE,
 )
-_BARE_NUMBERED_CH1_RE = re.compile(r"^1(?:[.:]|\s+)\S")
+_BARE_NUMBERED_CH1_RE = re.compile(r"^1(?:[.:]\s*|\s+)\S")
 _BODY_START_STOP_RE = re.compile(
     rf"^(?:chapter|ch\.|chương|chuong|part|phần|phan|unit|module)\s+(?:\d+|[ivxlcdm]+|{_WORD_NUM_PAT})\b|"
     r"^\d+(?:\.|:)?\s+[A-ZÀ-Ỹ]|^introduction\s*$",
@@ -159,15 +159,19 @@ _CHAPTER_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 _BACK_MATTER_RE = re.compile(
-    r"^(?:appendix|appendices|statistical\s+appendi(?:x|ces|xes)|annex|annexes|back\s+matter|"
-    r"references|bibliography|selected\s+bibliography|works\s+cited|index|symbol\s+index|glossary|acronyms|abbreviations|"
-    r"notes|further\s+reading|suggested\s+reading|solutions|answers|answer\s+key|colophon|back\s*cover|"
+    r"^(?:appendi(?:x|ces|xes)|statistical\s+appendi(?:x|ces|xes)|(?:general\s+|statistical\s+|technical\s+)?annex(?:es)?|back\s+matter|"
+    r"(?:list\s+of\s+|statistical\s+)?references|bibliography|selected\s+bibliography|works\s+cited|"
+    r"index|symbol\s+index|glossary|acronyms|abbreviations|"
+    r"(?:end)?notes|further\s+reading|suggested\s+reading|(?:exercise\s+)?solutions|answers|answer\s+key|"
+    r"(?:statistical|aid|distribution)\s+tables|dissenting\s+statements?|"
+    r"colophon|back\s*cover|"
     r"(?:photo|image|figure|illustration)\s+credits|versioning\s+history|links\s+for\s+print(?:\s+edition)?|"
-    r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b",
+    r"phụ\s+lục|tài\s+liệu\s+tham\s+khảo|chỉ\s+mục|thuật\s+ngữ)\b|"
+    r"^\d+[.:]?\s+(?:references|bibliography|glossary|index)\s*$",
     re.IGNORECASE,
 )
-_BARE_APPENDIX_TITLE_RE = re.compile(r"^appendi(?:x|ces)\s*$", re.IGNORECASE)
-_BARE_WRAPPER_BACK_RE = re.compile(r"^(?:appendi(?:x|ces)|annex(?:es)?|back\s+matter)\s*$", re.IGNORECASE)
+_BARE_APPENDIX_TITLE_RE = re.compile(r"^appendi(?:x|ces|xes)\s*$", re.IGNORECASE)
+_BARE_WRAPPER_BACK_RE = re.compile(r"^(?:appendi(?:x|ces|xes)|annex(?:es)?|back\s+matter)\s*$", re.IGNORECASE)
 _BACK_MATTER_INDEX_SUFFIX_RE = re.compile(r"^[A-Za-zÀ-Ỹ].*\bindex(?:es)?$", re.IGNORECASE)
 _BACK_MATTER_LIST_RE = re.compile(
     r"^list\s+of\s+(?:figures|tables|exercises|problems|illustrations|symbols|notations|algorithms|listings|abbreviations|acronyms)\b",
@@ -175,6 +179,14 @@ _BACK_MATTER_LIST_RE = re.compile(
 )
 _BACK_MATTER_ABOUT_AUTHOR_RE = re.compile(r"^about\s+(?:the\s+)?authors?\b", re.IGNORECASE)
 _BACK_MATTER_TRAILING_ACK_RE = re.compile(r"^acknowledg(?:e)?ments?\b", re.IGNORECASE)
+_BACK_MATTER_TRAILING_CONTRIBUTORS_RE = re.compile(
+    r"^(?:contributors?|collaborators?|exhibition\s+credits)\b",
+    re.IGNORECASE,
+)
+_MID_BOOK_CAUTION_BACK_RE = re.compile(
+    r"^(?:glossary|abbreviations|acronyms|notes|index)\b",
+    re.IGNORECASE,
+)
 _LETTERED_APPENDIX_RE = re.compile(r"^([A-Z])(?:\.|:)?\s+\S")
 _CHAPTER_END_SECTION_RE = re.compile(
     r"^(?:exercises?|problems?|problem\s+sets?|review\s+questions?|study\s+questions?|"
@@ -184,15 +196,25 @@ _CHAPTER_END_SECTION_RE = re.compile(
     re.IGNORECASE,
 )
 _FRONT_MATTER_RE = re.compile(
-    r"^(?:cover|front\s*cover|title\s+page|half[\s-]+title|copyright|license|dedications?|contributors?|epigraph|"
+    r"^(?:cover|front\s*cover|title\s+page|half[\s-]+title|copyright|license|dedications?|contributors?|collaborators?|epigraph|"
     r"contents|table\s+of\s+contents|brief\s+contents|summary\s+of\s+contents|series\s+page|"
-    r"list\s+of\s+(?:figures|tables|contributors|abbreviations|acronyms|symbols|boxes|maps|plates|charts|illustrations)|"
+    r"list\s+of\s+(?:figures|tables|contributors|abbreviations|acronyms|symbols|boxes|maps|plates|charts|illustrations|cases)|"
     r"(?:photo|image|figure|illustration)\s+credits|"
-    r"abstract|keywords|errata|executive\s+summary|revision\s+history|change\s+log|reader['’]s\s+guide|"
-    r"preface|foreword|acknowledg(?:e)?ments?|about\s+(?:the|this)\s+(?:author|book|manual)|"
-    r"how\s+to\s+use|summary\s+of\s+notation|notation|abbreviations(?:\s+and\s+glossary)?|"
+    r"abstract|keywords|errata|executive\s+summary|short\s+summary|key\s+findings|overview\s+of\s+methodology|"
+    r"revision\s+history|change\s+log|reader['’]s\s+guide|note\s+on\s+the\s+text|"
+    r"(?:(?:translators?|authors?|editors?)['’]?\s+)?preface|foreword|acknowledg(?:e)?ments?|"
+    r"about\s+(?:the|this)\s+(?:[\w'’\-]+\s+){0,4}(?:author|book|manual|report|project|edition|handbook|guide)|"
+    r"how\s+to\s+use|(?:summary\s+of\s+|standard\s+)?notations?|abbreviations(?:\s+and\s+glossary)?|"
+    r"commissioners?(?:\s+votes|\s+staff\s+list)?|"
     r"bìa|mục\s+lục|lời\s+nói\s+đầu|lời\s+tựa|lời\s+cảm\s+ơn)\b|"
+    r"^distribution\s*$|"
     r"(?>^.*?creative\s+commons).*?\bpreface\s*$",
+    re.IGNORECASE,
+)
+_STRICT_ROMAN_PAGE_ONLY_RE = re.compile(rf"^{_STRICT_ROMAN_PAGE_PAT}$", re.IGNORECASE)
+_UTF16BE_HEX_PREFIX_RE = re.compile(r"<FEFF([0-9A-Fa-f]*)>", re.IGNORECASE)
+_TOC_SELF_ENTRY_RE = re.compile(
+    r"^(?:table\s+of\s+contents?|brief\s+contents?|detailed\s+contents?|contents|mục\s+lục)\s*$",
     re.IGNORECASE,
 )
 _STANDALONE_PAGE_NUM_RE = re.compile(
@@ -246,6 +268,68 @@ def _clean_bookmark_title(raw: Any, *, max_chars: int = 0) -> str:
     if max_chars > 0 and len(s) > max_chars:
         s = s[:max_chars].rstrip()
     return s
+
+
+def _decode_page_label(raw: Any) -> str:
+    """Normalize native PDF PageLabels, decoding raw UTF-16BE hex prefixes like `<FEFF>1` or `<FEFF0031002D>1`."""
+    s = str(raw or "")
+    if "<FEFF" in s or "<feff" in s:
+
+        def _repl(m: re.Match[str]) -> str:
+            hex_body = m.group(1)
+            if not hex_body or len(hex_body) % 4 != 0:
+                return ""
+            try:
+                return bytes.fromhex(hex_body).decode("utf-16-be", errors="ignore")
+            except ValueError:
+                return ""
+
+        s = _UTF16BE_HEX_PREFIX_RE.sub(_repl, s)
+    return _clean_bookmark_title(s)
+
+
+def _entry_full_title(entry: dict[str, Any]) -> str:
+    """Combine `label` and `title` without duplicating a prefix already present in `title`."""
+    title = str(entry.get("title") or "").strip()
+    label = str(entry.get("label") or "").strip()
+    if not label:
+        return title
+    if not title:
+        return label
+    t_low = title.lower()
+    l_low = label.lower().rstrip(".: ")
+    if l_low and t_low.startswith(l_low) and (len(t_low) == len(l_low) or not t_low[len(l_low)].isalnum()):
+        return title
+    return f"{label} {title}"
+
+
+def _is_roman_numeral_page(val: Any) -> bool:
+    """Return True when `val` is a strict Roman numeral page label (e.g. 'iv', 'xii', 'xxviii')."""
+    if val is None or isinstance(val, int):
+        return False
+    s = _normalize_pua_digits(str(val)).strip()
+    return bool(s and _STRICT_ROMAN_PAGE_ONLY_RE.match(s))
+
+
+_TEXT_DICT_NO_IMAGES_FLAGS: int | None = None
+
+
+def _page_get_text_dict(page: Any) -> dict[str, Any]:
+    """Call `page.get_text('dict')` without extracting raw image bytes (3-5x faster on illustrated PDFs)."""
+    global _TEXT_DICT_NO_IMAGES_FLAGS
+    if _TEXT_DICT_NO_IMAGES_FLAGS is None:
+        try:
+            import pymupdf
+
+            _TEXT_DICT_NO_IMAGES_FLAGS = int(pymupdf.TEXTFLAGS_DICT) & ~int(pymupdf.TEXT_PRESERVE_IMAGES)
+        except Exception:
+            _TEXT_DICT_NO_IMAGES_FLAGS = 0
+    if _TEXT_DICT_NO_IMAGES_FLAGS:
+        try:
+            return page.get_text("dict", flags=_TEXT_DICT_NO_IMAGES_FLAGS)
+        except TypeError:
+            pass
+    return page.get_text("dict")
 
 
 def _normalize_text(text: str, *, strip_accents: bool = False) -> str:

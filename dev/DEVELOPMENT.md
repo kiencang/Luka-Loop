@@ -107,6 +107,20 @@ python -X utf8 dev\ab_judge.py score AB5:LREX...
 - `score` giải mã bằng khóa, in số thắng/thua kèm sign test và khoảng tin cậy Wilson, liệt kê các hình "cũ tốt hơn"/"cả hai tệ" để xem lại. Lệnh cũng lưu đợt chấm (không kèm ảnh) vào `dev\ab_history\`. Đợt sau tự bỏ qua các tài liệu đã chấm (`--allow-repeat-docs` để tắt).
 - Xem từng ca thua trước khi kết luận. Mỗi lần chỉ đổi một quy tắc: nhiều quy tắc cùng lúc dễ che lỗi của nhau (xem `dev\experiments\`).
 
+## Đánh giá bộ chia sách (`book_splitter`)
+
+`dev\eval_book_splitter.py` chấm trực tiếp `tools\src\book_splitter\` trên bộ sách PDF thật đặt cục bộ trong `no-upload-dev\book-pdf\` cùng nhãn Ground Truth Schema v1.1 (chuẩn NISO BITS + W3C EPUB 3 + ICDAR BSE, tách bạch hoàn toàn khỏi chính sách cắt của Luka-Loop qua lớp *Policy Projection*). Đặc tả đầy đủ ở [book_benchmark_spec.md](book_benchmark_spec.md), hướng dẫn trực quan ở [book_structure_guide.html](book_structure_guide.html), và số liệu tổng hợp theo mốc ở [book_splitter_quality_history.md](book_splitter_quality_history.md).
+
+```powershell
+python -X utf8 dev\lint_book_truth.py no-upload-dev\book-pdf\train\truth --pdf-dir no-upload-dev\book-pdf\train
+python -X utf8 dev\eval_book_splitter.py --snapshot-out work-dev\book-pilot\train_snapshot.json
+python -X utf8 dev\eval_book_splitter.py --compare work-dev\book-pilot\baseline.json
+python -X utf8 dev\eval_book_splitter.py --truth-dir no-upload-dev\book-pdf\holdout\truth --pdf-dir no-upload-dev\book-pdf\holdout
+```
+
+- **Ba nhóm dữ liệu cục bộ:** `train\` (hiệu chỉnh và phân tích lỗi), `holdout\` (khóa cứng, chỉ chạy một lần sau khi chốt mã để đo khả năng tổng quát hóa — không soi chi tiết từng cuốn để tinh chỉnh ngược), và `exception-checking\` (mẫu vượt trần > 3.000 trang và mẫu đối kháng kiểm tra nhánh kích hoạt AI soi mục lục).
+- **Quy tắc công bố:** PDF, nhãn JSON chi tiết và snapshot từng cuốn luôn nằm trong `no-upload-dev\` và `work-dev\`; khi cập nhật mã `book_splitter`, chỉ ghi số liệu tổng hợp vào [book_splitter_quality_history.md](book_splitter_quality_history.md).
+
 ## Quy ước
 
 - **Xuống dòng & mã hóa:** LF và UTF-8 cho mọi tệp văn bản (`.gitattributes`, `.editorconfig`); riêng `.cmd`/`.bat` dùng CRLF. Khi sửa tệp, giữ nguyên kiểu xuống dòng của tệp.
@@ -118,7 +132,7 @@ python -X utf8 dev\ab_judge.py score AB5:LREX...
   - Sau mọi thay đổi ở các tệp này, chạy `test_skill_contracts.py`: test đối chiếu tham số, giá trị mặc định, dòng stdout, liên kết và kích thước tệp SI với mã thật.
 - **Đổi dòng stdout của exe:** nếu `SKILL.md` dựa vào dòng đó, cập nhật `SKILL.md` cùng lúc (test đối chiếu sẽ báo nếu quên).
 - **CHANGELOG:** ghi thay đổi vào mục `[Unreleased]`. Khi phát hành, đổi `[Unreleased]` thành số phiên bản, commit, rồi đẩy tag `vX.Y.Z` để CI build và đóng gói.
-- **Lịch sử chất lượng:** bản phát hành nào đổi mã bộ tách hình (`tools/src/figure_detector/`, `tools/src/image_ops.py`) thì chạy `dev/eval_doclaynet.py` trên cả 4 tập và thêm một dòng vào [quality_history.md](quality_history.md) (cả hai bảng và bảng nguồn số liệu: commit, ngày, dấu vân tay). Bản không đổi mã tách hình thì gộp vào dòng của bản trước.
+- **Lịch sử chất lượng:** bản phát hành nào đổi mã bộ tách hình (`tools/src/figure_detector/`, `tools/src/image_ops.py`) thì chạy `dev/eval_doclaynet.py` trên cả 4 tập và thêm một dòng vào [quality_history.md](quality_history.md) (cả hai bảng và bảng nguồn số liệu: commit, ngày, dấu vân tay). Bản đổi mã bộ chia sách (`tools/src/book_splitter/`) thì đo `dev/eval_book_splitter.py` trên `train` và `holdout` rồi cập nhật [book_splitter_quality_history.md](book_splitter_quality_history.md). Bản không đổi các mã trên thì gộp vào dòng của bản trước.
 - **Commit:** tách theo chủ đề, tiêu đề tiếng Anh dạng `fix: …`, `feat: …`, `test: …`, `refactor: …`, `chore: …`, `docs: …`. Không commit `output\`, `work\`, `tools\extract_assets\`.
 - **Ba thư mục phát triển:**
   - `dev\`: **chia sẻ công khai**, đưa lên GitHub toàn bộ, không thư mục con nào bị chặn. Chỉ đặt vào đây mã, tài liệu, bộ đề tự sinh và số liệu tổng hợp được phép công bố.

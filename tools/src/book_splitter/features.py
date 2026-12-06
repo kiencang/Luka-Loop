@@ -17,10 +17,11 @@ from .constants import (
     MIN_TEXT_CHARS_PER_PAGE,
     MIN_TEXT_PAGE_RATIO,
     SCAN_SAMPLE_COUNT,
-    _clean_bookmark_title,
+    _decode_page_label,
     _display_bbox,
     _normalize_pua_digits,
     _normalize_text,
+    _page_get_text_dict,
     _page_rotation_matrix,
 )
 
@@ -69,7 +70,7 @@ def _extract_page_label_hints(doc: Any) -> dict[str, Any]:
     label_to_pdf: dict[str, int] = {}
     for p_idx in range(total):
         try:
-            lbl = _clean_bookmark_title(doc[p_idx].get_label() or "")
+            lbl = _decode_page_label(doc[p_idx].get_label() or "")
         except Exception:
             continue
         if not lbl:
@@ -103,7 +104,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
     page_h = max(1.0, float(rect.height))
     page_w = max(1.0, float(rect.width))
     rot_mat = _page_rotation_matrix(page)
-    raw = page.get_text("dict")
+    raw = _page_get_text_dict(page)
     lines_out: list[dict[str, Any]] = []
     for block in raw.get("blocks", []):
         if block.get("type") != 0:

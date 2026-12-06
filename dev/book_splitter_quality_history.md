@@ -1,0 +1,77 @@
+# Lịch sử chất lượng chia sách (`book_splitter`)
+
+Chất lượng của bộ chia sách PDF tiêu chuẩn (`tools/src/book_splitter/`) qua từng mốc, đo bằng [eval_book_splitter.py](eval_book_splitter.py) trên **115 cuốn sách thật đa thể loại** đã được gán nhãn cấu trúc chuẩn công nghiệp (NISO BITS + W3C EPUB 3 + ICDAR BSE, Schema v1.1, kiểm chứng trực quan 100% bằng mắt) và kiểm định qua [lint_book_truth.py](lint_book_truth.py):
+
+- **Tập `train` (105 cuốn · 48.325 trang):** 74 cuốn Tầng 0 (bookmark điện tử) · 31 cuốn Tầng 1 (mục lục in); 102/105 cuốn có mục lục in để đo đồng thời cả nhánh ép Tầng 1 (*Forced Tier 1*). Dùng để phân tích lỗi và hiệu chỉnh thuật toán.
+- **Tập `holdout` (10 cuốn độc lập · 4.816 trang, 0 trùng lặp SHA-256 với `train`):** giữ khóa suốt quá trình hiệu chỉnh, chỉ chạy một lần sau khi chốt mã nguồn để kiểm chứng khả năng tổng quát hóa (9/10 cuốn có mục lục in; cả 10 cuốn đều có bookmark Tầng 0).
+- **Nhóm kiểm tra ngoại lệ (`exception-checking`, 2 tệp riêng biệt):** 1 sách dài > 3.000 trang (kiểm tra giới hạn an toàn `MAX_SPLIT_PAGES = 3000`) và 1 mẫu thử đối kháng để kiểm tra luồng kích hoạt AI soi mục lục.
+
+Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu cục bộ trong `no-upload-dev\` (ngoài Git); tài liệu này chỉ công bố số liệu tổng hợp. Phương pháp gán nhãn và chiếu chính sách xem tại [book_benchmark_spec.md](book_benchmark_spec.md) và hướng dẫn trực quan [book_structure_guide.html](book_structure_guide.html).
+
+---
+
+## Cách tính 4 trục đánh giá
+
+- **Trục 1 — Phát hiện mục lục in (Tầng 1, Chặng 1):**
+  - *TOC Exact / Page F1:* tỷ lệ cuốn khớp chính xác tập trang mục lục in và F1 theo từng trang.
+  - *Silent Truncation:* số cuốn bị cắt sót trang mục lục mà **không** phát bất kỳ cờ cảnh báo nào (`toc_coverage_warning`, `garbled_toc_adjacent_pages`, `toc_pages_truncated`).
+- **Trục 2 — Căn chỉnh mốc trang `ResolveSplit` (Tầng 1, Chặng 2, độc lập LLM):**
+  - *Align ±0p / ±1p:* tỷ lệ mục căn đúng trang mở đầu thực tế (sai số 0 trang / tối đa ±1 trang).
+  - *PreTocBleed:* số mục đầu sách (nằm trước mục lục in) bị ép tràn vào giữa thân sách.
+  - *SilentHighConf:* số mục lệch > 1 trang nhưng hệ thống vẫn chấm `"high"` và không bật cờ `needs_confirmation`.
+- **Trục 3 — Kế hoạch chia đầu-cuối (Auto Tầng 0/1 và Forced Tier 1):**
+  - *Zone Exact / Page Role:* khớp tuyệt đối 0 trang các ranh giới `Front Matter → Body → Back Matter` theo thứ tự đơn điệu, và tỷ lệ tổng số trang gán đúng vai trò vùng.
+  - *Boundary F1 (±0p / ±1p):* cân bằng Precision/Recall các vết cắt chương sau khi chiếu chính sách vận hành của Luka-Loop (`min_part_pages = 5`, `max_chapter_pages = 100`, hấp thụ trang ngăn `Part` ≤ 2 trang).
+  - *SubClean:* tỷ lệ vết chia nhỏ chương > 100 trang rơi vào ranh giới tiểu mục/tiêu đề sạch (không cắt giữa chừng).
+  - *Clean Book:* tỷ lệ cuốn đạt đồng thời `100%` bảo toàn trang, `≤ 100` trang/tệp, `Zone Exact`, `Boundary F1 (±1p) = 100%` và không có subsplit xấu.
+- **Trục 4 — An toàn & Tốc độ:** bảo toàn `100%` số trang (0 thiếu, 0 trùng), tuân thủ trần `≤ 100` trang/tệp, thời gian xử lý trung vị / P99 / tối đa mỗi cuốn.
+
+---
+
+## 1. Tập `train` (105 cuốn · 48.325 trang)
+
+| Mốc | TOC Exact / F1 (SilentTrunc) | Align ±0p / ±1p (PreTocBleed · SilentHC) | Auto ZoneExact · PageRole | Auto BndF1 ±0p / ±1p | Auto SubClean · Clean | Forced T1 ZoneExact · BndF1 ±1p · Clean | Tốc độ Med / P99 / Max ¹ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Baseline (`v1.1.69`) | 89,2% / 98,3% (1) | 94,1% / 97,1% (30 · 5) | 55,2% · 97,3% | 87,7% / 90,1% | 86,2% · 40,0% (42/105) | 49,0% · 84,2% · 29,4% (30/102) | 5,66s / 59,01s / 70,82s |
+| **Sau tối ưu (`Unreleased`)** | **97,1% / 99,2% (0)** | **96,0% / 99,3% (0 · 4)** | **72,4% · 98,8%** | **94,2% / 98,0%** | **89,2% · 56,2% (59/105)** | **73,5% · 97,8% · 59,8% (61/102)** | **4,80s / 38,84s / 57,09s** |
+
+- Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở cả hai mốc.
+- Số mục `ResolveSplit` tăng từ `1.671 → 2.123` (+452 mục chương cấp 2 được mở khóa ở các sách cấu trúc `Part → Chapter`), trong khi số lỗi nặng `> 1p` giảm từ `49 → 14` (-71%) và `0` hồi quy thật trên toàn bộ 105 cuốn.
+
+---
+
+## 2. Tập `holdout` khóa (10 cuốn · 4.816 trang)
+
+| Mốc | TOC Exact / F1 (SilentTrunc) | Align ±0p / ±1p (PreTocBleed · SilentHC) | Auto ZoneExact · PageRole | Auto BndF1 ±0p / ±1p · Clean | Forced T1 ZoneExact · PageRole | Forced T1 BndF1 ±0p / ±1p · Clean | Tốc độ Med / Max ¹ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Baseline (`v1.1.69`) | 100,0% / 100,0% (0) | 96,9% / 98,5% (2 · 0) | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 55,6% · 98,5% | 80,0% / 82,2% · 22,2% (2/9) | 6,45s / 112,26s |
+| **Sau tối ưu (`Unreleased`)** | **100,0% / 100,0% (0)** | 94,3% / 96,9% (**0** · 4) ² | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 33,3% · **99,5%** ² | **90,3% / 93,5%** · 11,1% (1/9) | **4,28s / 18,48s** |
+
+- Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở cả hai mốc.
+
+¹ **Tốc độ chỉ mang tính tương đối:** đo thời gian cả hai nhánh Auto + Forced Tier 1 cho mỗi cuốn trên cùng máy phát triển; mức tăng tốc chủ yếu đến từ việc tắt cờ `TEXT_PRESERVE_IMAGES` trong `get_text("dict")`.
+
+² **Ghi chú trung thực trên `holdout`:** Nhánh Auto (10/10 cuốn là Tầng 0) giữ nguyên không hồi quy; nhánh Forced Tier 1 tăng mạnh **Boundary F1 ±1p (+11,4 pp)** và **PageRole (+1,0 pp)** đồng thời xóa sạch `PreTocBleed` (2 → 0), với **8/9 cuốn** đạt căn chỉnh chính xác **100,0% (±0p)** (`151/151` mục). Riêng số mục căn chỉnh tăng từ `130 → 192` nhờ mở khóa đúng xuống cấp chương trên sách nhiều phần (`Part → Chapter`), kéo theo 6 mục lệch >1p trên cuốn mới mở khóa và 2 cuốn lệch 1 trang ở ranh giới vùng (`ZoneExact`). Tập `holdout` được giữ nguyên khóa, không tinh chỉnh ngược theo kết quả này.
+
+---
+
+## Nguồn số liệu
+
+| Mốc | Tập | Commit | Ngày đo (UTC) | `code_fingerprint_sha256` (12 ký tự) | `dataset_fingerprint_sha256` (12 ký tự) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| Baseline (`v1.1.69`) | `train` (105 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `16edd79cb3f9` ³ |
+| Sau tối ưu (`Unreleased`) | `train` (105 cuốn) | `603261c*` | 2026-12-06 | `d756330f3275` | `0054c0012b57` ³ |
+| Baseline (`v1.1.69`) | `holdout` (10 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `55605fc2dd20` |
+| Sau tối ưu (`Unreleased`) | `holdout` (10 cuốn) | `603261c*` | 2026-12-06 | `d756330f3275` | `55605fc2dd20` |
+
+³ Hai mã `dataset_fingerprint_sha256` của tập `train` chỉ khác nhau ở trường siêu dữ liệu `"split"` (đổi tên từ `"holdout"` sang `"train"` khi tách thêm tập `holdout` độc lập 10 cuốn); toàn bộ 105 tệp PDF và mọi ranh giới/nhãn đơn vị bên trong đều giữ nguyên 100%.
+
+---
+
+## Ghi chú cải tiến theo mốc
+
+- **`Unreleased` (sau `v1.1.69`):**
+  - Hợp nhất `label + title` (`_entry_full_title`) và sửa regex số chương kèm dấu `:`/`.`, mở khóa nhận diện `Part → Chapter` ở Tầng 1 và bổ sung **Case 3** cho trang ngăn `Part` không nhãn có trang trắng mặt trái (`gap == 2` trên ≥ 60% nhóm thân sách, chặn chương có trang dẫn 1 trang `gap == 1` và chương đánh nhãn `Chapter N`).
+  - Căn chỉnh hai pha `_align_primary_entries_two_phase` (căn thân sách trước, rồi giới hạn tiền tố Front Matter hoàn toàn trước trang đầu thân sách) — đưa `PreTocBleed` về **0** trên cả `train` và `holdout`.
+  - Giải mã tiền tố UTF-16BE `<FEFF...>` trong `PageLabels`, bổ sung gấp Front Matter theo số trang La Mã khi thiếu `PageLabels`, hoàn thiện phát hiện phụ lục chữ cái `A., B., C.`, bảo vệ `Glossary` giữa sách, lan truyền đơn điệu `back_matter` theo nhóm chương, và bổ sung Priority 2b nhận tiêu đề đậm có cấu trúc khi chia chương > 100 trang.
+  - Tắt cờ `TEXT_PRESERVE_IMAGES` trong `get_text("dict")` khi chỉ đọc chữ/tọa độ, rút ngắn mạnh thời gian xử lý trên sách nhiều ảnh minh họa (giảm 2–6 lần ở các cuốn nặng nhất).

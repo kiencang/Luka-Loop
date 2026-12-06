@@ -13,19 +13,24 @@ from .constants import (
     _BACK_MATTER_LIST_RE,
     _BACK_MATTER_RE,
     _BACK_MATTER_TRAILING_ACK_RE,
+    _BACK_MATTER_TRAILING_CONTRIBUTORS_RE,
     _BARE_NUMBERED_CH1_RE,
     _BODY_START_STOP_RE,
     _CHAPTER_END_SECTION_RE,
     _EXPLICIT_CHAPTER_OR_PART_RE,
     _FRONT_MATTER_RE,
     _LETTERED_APPENDIX_RE,
+    _MID_BOOK_CAUTION_BACK_RE,
     _PART_LABEL_RE,
     _STOPWORDS,
     DEFAULT_MAX_CHAPTER_PAGES,
     DEFAULT_MIN_CHAPTER_PAGES,
     _clean_bookmark_title,
     _display_bbox,
+    _entry_full_title,
+    _is_roman_numeral_page,
     _normalize_text,
+    _page_get_text_dict,
     _page_rotation_matrix,
     _parse_bare_roman_part,
     _slugify_segment,
@@ -50,7 +55,7 @@ def _find_heading_y_norm(
         h_pg = max(1.0, float(pg.rect.height))
         rot_mat = _page_rotation_matrix(pg)
         best_y: float | None = None
-        for blk in pg.get_text("dict").get("blocks", []):
+        for blk in _page_get_text_dict(pg).get("blocks", []):
             if blk.get("type") != 0:
                 continue
             for ln in blk.get("lines", []):
@@ -182,6 +187,39 @@ def _find_best_subsplit_page(
         if best_p is not None:
             return best_p, "heading", best_title
 
+        # Priority 2b: Bold top-of-page structural heading (e.g. statutory `§ 107`, numbered document/section
+        # headers in diplomatic/legal volumes where headings use bold body-sized or slightly larger font).
+        for p in range(lo, hi + 1):
+            feat = features[p - 1]
+            top_bold = [
+                h
+                for h in feat["headings"]
+                if 0.08 <= h["y0"] <= 0.30
+                and h["bold"]
+                and _is_valid_subsplit_heading(h["text"])
+                and (
+                    h["size"] >= body_size * 1.04
+                    or bool(
+                        re.match(
+                            r"^(?:§\s*\d+|(?:section|sec\.|article|art\.|doc(?:ument)?|no\.)\s+\d+|\d+[.)]\s+\S|\d+\.\d+\b)",
+                            str(h["text"]).strip(),
+                            re.IGNORECASE,
+                        )
+                    )
+                )
+            ]
+            if not top_bold:
+                continue
+            max_sz = max(h["size"] for h in top_bold)
+            dist_pen = abs(p - target_p) / float(max(1, window))
+            sc = (max_sz / max(1.0, body_size)) - 0.35 * dist_pen
+            if sc > best_score:
+                best_score = sc
+                best_p = p
+                best_title = top_bold[0]["text"][:80]
+        if best_p is not None:
+            return best_p, "heading", best_title
+
     # Priority 3: Balanced midpoint
     return max(start_p + 1, min(end_p, target_p)), "midpoint", ""
 
@@ -282,8 +320,7 @@ def _subdivide_long_chapter(
 def _is_part_entry(entry: dict[str, Any]) -> bool:
     if entry.get("is_part_divider"):
         return True
-    title = str(entry.get("title") or "").strip()
-    return bool(_PART_LABEL_RE.match(title))
+    return bool(_PART_LABEL_RE.match(_entry_full_title(entry)))
 
 
 _CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
@@ -463,15 +500,18 @@ def _build_split_plan(
 
     # Separate leading front-matter entries into a single clean 00_front_matter section
     first_body_idx = 0
-    while first_body_idx < len(deduped) - 1 and _FRONT_MATTER_RE.match(
-        str(deduped[first_body_idx].get("title", "")).strip()
+    while (
+        first_body_idx < len(deduped) - 1
+        and not deduped[first_body_idx].get("is_part_divider")
+        and not deduped[first_body_idx].get("absorbed_part_divider")
+        and _FRONT_MATTER_RE.match(_entry_full_title(deduped[first_body_idx]))
     ):
         first_body_idx += 1
 
     # Safe front-matter anchor lookahead: handles books (Pressbooks, AsciiDoc, DocBook, Word)
     # whose opening bookmark(s) are the book title or short publisher notes BEFORE Contents/Preface/Acknowledgments.
     # Strictly stops before any chapter opener, Part divider, Introduction, or chapter-sized (>=12p) entry.
-    max_fm_page = min(40, int(total_pages * 0.15))
+    max_fm_page = min(60, int(total_pages * 0.25))
     last_fm_anchor: int | None = None
     scan_limit = min(len(deduped) - 1, first_body_idx + 10)
     for idx_fm in range(first_body_idx, scan_limit):
@@ -481,7 +521,7 @@ def _build_split_plan(
             break
         if cand.get("is_part_divider") or cand.get("absorbed_part_divider"):
             break
-        ct = str(cand.get("title") or "").strip()
+        ct = _entry_full_title(cand)
         cl = str(cand.get("label") or "").strip()
         if (
             _BODY_START_STOP_RE.match(ct)
@@ -506,24 +546,60 @@ def _build_split_plan(
                 cand = deduped[first_body_idx]
                 if int(cand["pdf_page"]) >= arabic_pdf:
                     break
-                cand_title = str(cand.get("title") or "").strip()
+                cand_full = _entry_full_title(cand)
                 cand_label = str(cand.get("label") or "").strip()
                 is_bare_ch1 = bool(
-                    _BARE_NUMBERED_CH1_RE.match(cand_title)
+                    _BARE_NUMBERED_CH1_RE.match(cand_full)
                     and any(
-                        re.match(r"^2(?:[.:]|\s+)\S", str(nxt.get("title") or "").strip())
+                        re.match(r"^2(?:[.:]\s*|\s+)\S", _entry_full_title(nxt))
                         for nxt in deduped[first_body_idx + 1 : first_body_idx + 4]
                     )
                 )
                 if (
                     cand.get("is_part_divider")
                     or cand.get("absorbed_part_divider")
-                    or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_title)
+                    or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_full)
                     or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_label)
                     or is_bare_ch1
                 ):
                     break
                 first_body_idx += 1
+
+    # Roman printed-page front-matter folding (Tier 1 entries with Roman numeral printed pages i..lx
+    # preceding an Arabic-numbered or explicit Chapter/Part body start when PDF lacks PageLabels).
+    while first_body_idx < len(deduped) - 1:
+        cand = deduped[first_body_idx]
+        if int(cand["pdf_page"]) > max_fm_page:
+            break
+        if not _is_roman_numeral_page(cand.get("printed_page")):
+            break
+        cand_full = _entry_full_title(cand)
+        cand_label = str(cand.get("label") or "").strip()
+        if (
+            cand.get("is_part_divider")
+            or cand.get("absorbed_part_divider")
+            or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_full)
+            or _EXPLICIT_CHAPTER_OR_PART_RE.match(cand_label)
+        ):
+            break
+        has_upcoming_body = any(
+            str(nxt.get("printed_page") or "").strip().isdigit()
+            or bool(_EXPLICIT_CHAPTER_OR_PART_RE.match(_entry_full_title(nxt)))
+            or bool(nxt.get("is_part_divider") or nxt.get("absorbed_part_divider"))
+            for nxt in deduped[first_body_idx + 1 : first_body_idx + 13]
+        )
+        if not has_upcoming_body:
+            break
+        first_body_idx += 1
+
+    # Fold any remaining standard front-matter entries uncovered immediately after Roman/PageLabel folding
+    while (
+        first_body_idx < len(deduped) - 1
+        and not deduped[first_body_idx].get("is_part_divider")
+        and not deduped[first_body_idx].get("absorbed_part_divider")
+        and _FRONT_MATTER_RE.match(_entry_full_title(deduped[first_body_idx]))
+    ):
+        first_body_idx += 1
 
     body_entries = deduped[first_body_idx:]
     first_body_page = int(body_entries[0]["pdf_page"])
@@ -543,11 +619,11 @@ def _build_split_plan(
         )
 
     # Identify trailing lettered appendices (e.g. GNU Texinfo / LaTeX `\appendix`: `A Title`, `B Title`, ...)
-    # strictly AFTER >=2 numbered chapters in the back half of the book (never triggers on "A Brief History...").
+    # strictly in the back half of the book (never triggers on "A Brief History..." inside body chapters).
     numbered_idxs: list[int] = []
     for i_ch, ch_item in enumerate(body_entries):
-        ct_raw = _clean_bookmark_title(ch_item.get("title") or ch_item.get("label") or "")
-        if re.match(r"^(?:(?:chapter|ch\.|chương|chuong)\s+)?\d+(?:[.:]|\s+)\S", ct_raw, re.IGNORECASE):
+        ct_raw = _clean_bookmark_title(_entry_full_title(ch_item))
+        if re.match(r"^(?:(?:chapter|ch\.|chương|chuong)\s+)?\d+(?:[.:]\s*|\s+)\S", ct_raw, re.IGNORECASE):
             numbered_idxs.append(i_ch)
     lettered_appendix_idxs: set[int] = set()
     if len(numbered_idxs) >= 2:
@@ -556,9 +632,9 @@ def _build_split_plan(
         expected_ord = ord("A")
         for i_ch in range(last_num_idx + 1, len(body_entries)):
             ch_item = body_entries[i_ch]
-            if int(ch_item["pdf_page"]) < int(total_pages * 0.50):
+            if int(ch_item["pdf_page"]) < int(total_pages * 0.25):
                 continue
-            ct_raw = _clean_bookmark_title(ch_item.get("title") or ch_item.get("label") or "")
+            ct_raw = _clean_bookmark_title(_entry_full_title(ch_item))
             m_let = _LETTERED_APPENDIX_RE.match(ct_raw)
             if m_let and ord(m_let.group(1)) == expected_ord:
                 seq_run.append(i_ch)
@@ -568,9 +644,33 @@ def _build_split_plan(
         if len(seq_run) >= 2:
             lettered_appendix_idxs.update(seq_run)
         elif len(seq_run) == 1:
-            ct_one = _clean_bookmark_title(body_entries[seq_run[0]].get("title") or "")
-            if re.match(r"^A[.:]\s+\S", ct_one):
-                lettered_appendix_idxs.add(seq_run[0])
+            one_idx = seq_run[0]
+            ct_one = _clean_bookmark_title(_entry_full_title(body_entries[one_idx]))
+            has_punct_a = bool(re.match(r"^A[.:]\s+\S", ct_one))
+            followed_by_back = bool(
+                int(body_entries[one_idx]["pdf_page"]) >= int(total_pages * 0.70)
+                and (one_idx + 1) < len(body_entries)
+                and _BACK_MATTER_RE.match(_entry_full_title(body_entries[one_idx + 1]))
+            )
+            if has_punct_a or followed_by_back:
+                lettered_appendix_idxs.add(one_idx)
+    else:
+        # Unnumbered-chapter books (e.g. Bookdown/LaTeX guides) with sequential trailing `A ...`, `B ...`
+        # appendices in the final 35% of the book.
+        seq_run = []
+        expected_ord = ord("A")
+        for i_ch, ch_item in enumerate(body_entries):
+            if int(ch_item["pdf_page"]) < int(total_pages * 0.65):
+                continue
+            ct_raw = _clean_bookmark_title(_entry_full_title(ch_item))
+            m_let = _LETTERED_APPENDIX_RE.match(ct_raw)
+            if m_let and ord(m_let.group(1)) == expected_ord:
+                seq_run.append(i_ch)
+                expected_ord += 1
+            elif seq_run:
+                break
+        if len(seq_run) >= 2:
+            lettered_appendix_idxs.update(seq_run)
 
     num_width = max(2, len(str(len(body_entries))))
     has_seen_chapter = False
@@ -584,14 +684,15 @@ def _build_split_plan(
             max_chars=constants.MAX_BOOKMARK_TITLE_CHARS,
         ) or f"Chapter {idx + 1}"
         label = _clean_bookmark_title(ch.get("label") or "", max_chars=constants.MAX_BOOKMARK_TITLE_CHARS)
+        full_t = _clean_bookmark_title(_entry_full_title(ch), max_chars=constants.MAX_BOOKMARK_TITLE_CHARS) or title
         display_title = f"{label}: {title}" if (label and label.lower() not in title.lower()) else title
         explicit_back = str(ch.get("role") or "").strip().lower() == "back_matter"
         in_early_front_zone = (not has_seen_chapter) and s_p < int(total_pages * 0.25)
         is_unnumbered_back_index = bool(
             s_p >= int(total_pages * 0.65)
             and len(title.split()) <= 6
-            and not _EXPLICIT_CHAPTER_OR_PART_RE.match(title)
-            and not re.match(r"^\d", title)
+            and not _EXPLICIT_CHAPTER_OR_PART_RE.match(full_t)
+            and not re.match(r"^\d", full_t)
             and _BACK_MATTER_INDEX_SUFFIX_RE.match(title)
         )
         is_trailing_back_list = bool(
@@ -603,16 +704,30 @@ def _build_split_plan(
         is_trailing_ack = bool(
             s_p >= int(total_pages * 0.80) and _BACK_MATTER_TRAILING_ACK_RE.match(title)
         )
+        is_trailing_contributors = bool(
+            s_p >= int(total_pages * 0.80) and _BACK_MATTER_TRAILING_CONTRIBUTORS_RE.match(title)
+        )
+        is_back_re = bool(
+            _BACK_MATTER_RE.match(title) or _BACK_MATTER_RE.match(label) or _BACK_MATTER_RE.match(full_t)
+        )
+        is_mid_book_caution = bool(
+            not explicit_back
+            and (idx not in lettered_appendix_idxs)
+            and _MID_BOOK_CAUTION_BACK_RE.match(title)
+            and s_p < int(total_pages * 0.60)
+            and (total_pages - e_p) >= max(100, int(total_pages * 0.30))
+        )
         is_back = explicit_back or (
             (not in_early_front_zone)
+            and (not is_mid_book_caution)
             and (
                 (idx in lettered_appendix_idxs)
-                or bool(_BACK_MATTER_RE.match(title))
-                or bool(_BACK_MATTER_RE.match(label))
+                or is_back_re
                 or is_unnumbered_back_index
                 or is_trailing_back_list
                 or is_trailing_about_author
                 or is_trailing_ack
+                or is_trailing_contributors
             )
         )
         role = "back_matter" if is_back else "chapter"
@@ -651,24 +766,44 @@ def _build_split_plan(
                 item["confidence"] = ch["confidence"]
             parts.append(item)
 
-    # Any untagged section strictly sandwiched between two `back_matter` parts in the final 35% of the book
-    # (e.g. unprefixed Annex / Methodology / Links for Print Edition sitting between References and Notes/Versioning)
-    # is also back_matter unless explicitly labeled as a numbered Chapter/Part/Epilogue/Afterword.
+    # Enforce monotonic back_matter propagation at the chapter-group level (never splitting a subdivided
+    # chapter across chapter/back_matter):
+    # 1. Any untagged section strictly sandwiched between two `back_matter` parts in the final 35% of the book.
+    # 2. Any untagged trailing section after the last `back_matter` part once `back_matter` has cleanly
+    #    started in the final 35% of the book (e.g. Symbols, Control Summaries, Contributors, Technical Notes).
+    # Both strictly skip explicit numbered Chapter/Part/Epilogue/Afterword entries.
+    group_start_page: dict[int, int] = {}
+    for p in parts:
+        gid = p.get("_group_id")
+        if gid is not None and gid not in group_start_page:
+            group_start_page[gid] = int(p["start_page"])
+
+    def _can_promote_to_back_matter(p: dict[str, Any]) -> bool:
+        if p.get("role") != "chapter":
+            return False
+        gid = p.get("_group_id")
+        eff_start = group_start_page.get(gid, int(p["start_page"])) if gid is not None else int(p["start_page"])
+        if eff_start < int(total_pages * 0.65):
+            return False
+        pt_title = str(p.get("title") or "").strip()
+        if _EXPLICIT_CHAPTER_OR_PART_RE.match(pt_title) or re.match(
+            r"^(?:(?:first|second|third)\s+)?(?:epilogue|afterword)\b", pt_title, re.IGNORECASE
+        ):
+            return False
+        return True
+
     back_indices = [i for i, p in enumerate(parts) if p.get("role") == "back_matter"]
     if len(back_indices) >= 2:
         first_bm, last_bm = back_indices[0], back_indices[-1]
         for i in range(first_bm + 1, last_bm):
-            p = parts[i]
-            if p.get("role") != "chapter":
-                continue
-            if int(p["start_page"]) < int(total_pages * 0.65):
-                continue
-            pt_title = str(p.get("title") or "").strip()
-            if _EXPLICIT_CHAPTER_OR_PART_RE.match(pt_title) or re.match(
-                r"^(?:(?:first|second|third)\s+)?(?:epilogue|afterword)\b", pt_title, re.IGNORECASE
-            ):
-                continue
-            p["role"] = "back_matter"
+            if _can_promote_to_back_matter(parts[i]):
+                parts[i]["role"] = "back_matter"
+    if back_indices:
+        last_bm = back_indices[-1]
+        if int(parts[last_bm]["start_page"]) >= int(total_pages * 0.65):
+            for i in range(last_bm + 1, len(parts)):
+                if _can_promote_to_back_matter(parts[i]):
+                    parts[i]["role"] = "back_matter"
 
     return _merge_tiny_parts(
         parts,

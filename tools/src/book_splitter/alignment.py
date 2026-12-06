@@ -8,12 +8,19 @@ from collections import Counter
 from typing import Any
 
 from .constants import (
+    _BARE_NUMBERED_CH1_RE,
+    _EXPLICIT_CHAPTER_OR_PART_RE,
+    _FRONT_MATTER_RE,
     _STOPWORDS,
+    _TOC_SELF_ENTRY_RE,
     MAX_SNIPPET_CANDIDATES,
     MAX_SNIPPET_CHARS,
     MAX_SNIPPET_ENTRIES,
     MAX_SNIPPET_TOTAL_BYTES,
+    _entry_full_title,
+    _is_roman_numeral_page,
     _normalize_text,
+    _parse_bare_roman_part,
     _parse_printed_page,
 )
 
@@ -444,6 +451,14 @@ def _align_entries_dp(
             for p in range(lo_page, hi_page + 1, step):
                 if p not in toc_pages:
                     cand_pages.add(p)
+            if not cand_pages:
+                for p in range(lo_page, hi_page + 1):
+                    if p not in toc_pages:
+                        cand_pages.add(p)
+                        if len(cand_pages) >= 20:
+                            break
+            if not cand_pages:
+                cand_pages.add(lo_page)
 
         scored_cands: list[dict[str, Any]] = []
         for p in sorted(cand_pages):
@@ -469,10 +484,16 @@ def _align_entries_dp(
                     off_score = -0.8
 
             lbl_score = 2.5 if (label_pdf_p == p or hf_label_hit) else 0.0
-            title_pts = ts * (5.5 if prom else 3.5)
+            title_pts = ts * (5.5 if prom else 3.5) + (1.8 if (prom and ts >= 0.82) else 0.0)
             opener_pts = 0.45 if feat["has_large_top_heading"] else 0.0
             hf_bonus = 0.6 if exact_hf_num else 0.0
-            unary = off_score + lbl_score + title_pts + opener_pts + hf_bonus
+            # Penalize dense non-heading prose pages slightly when no title tokens match, so a near-exact
+            # prominent chapter heading ±1..2p away can override a publisher's printed-TOC page-number typo
+            # without disturbing graphic/sparse chapter openers (`len(head_lines) < 10`).
+            dense_non_opener_pen = (
+                -1.2 if (ts == 0.0 and not feat["has_large_top_heading"] and len(feat["head_lines"]) >= 10) else 0.0
+            )
+            unary = off_score + lbl_score + title_pts + opener_pts + hf_bonus + dense_non_opener_pen
 
             scored_cands.append(
                 {
@@ -608,13 +629,15 @@ def _align_entries_dp(
         anchored = cand["is_anchored"]
         label_hit = cand["label_hit"]
 
-        # Classify confidence strictly
+        # Classify confidence strictly: require either textual title support (`ts >= 0.25`) or a sparse/graphic
+        # opener page (`len(head_lines) <= 3`) before granting `"high"` from pure page-number offset alone.
+        is_sparse_opener = len(features[cand["pdf_page"] - 1]["head_lines"]) <= 3
         if (
             (ts >= 0.70 and off_diff is not None and off_diff <= 2)
             or (ts >= 0.85 and prom)
             or (label_hit and ts >= 0.55)
-            or (off_diff == 0 and anchored and delta_ok)
-            or (off_diff == 0 and cand["exact_hf_num"] and delta_ok)
+            or (off_diff == 0 and anchored and delta_ok and (ts >= 0.25 or is_sparse_opener))
+            or (off_diff == 0 and cand["exact_hf_num"] and delta_ok and (ts >= 0.25 or is_sparse_opener))
         ):
             confidence = "high"
         elif (
@@ -648,6 +671,203 @@ def _align_entries_dp(
         resolved.append(res_item)
 
     return resolved
+
+
+def _find_front_matter_prefix_len(primary_entries: list[dict[str, Any]]) -> int:
+    """Return length of leading front-matter prefix in `primary_entries` that may live before/within the TOC."""
+    if len(primary_entries) <= 1:
+        return 0
+
+    def _is_body_blocker(idx: int) -> bool:
+        e = primary_entries[idx]
+        if e.get("is_part_divider"):
+            return True
+        ft = _entry_full_title(e)
+        if _EXPLICIT_CHAPTER_OR_PART_RE.match(ft) or (_parse_bare_roman_part(ft) is not None):
+            return True
+        if _BARE_NUMBERED_CH1_RE.match(ft) and any(
+            str(_entry_full_title(nxt)).startswith(("2 ", "2.", "2:"))
+            for nxt in primary_entries[idx + 1 : idx + 4]
+        ):
+            return True
+        return False
+
+    # 1. If a TOC self-entry ("Contents" / "Table of Contents") appears before any body chapter/part,
+    #    everything up through that TOC self-entry is front-matter (e.g. Acknowledgments, Introduction, TOC).
+    fm_end = 0
+    scan_toc_lim = min(len(primary_entries) - 1, 12)
+    for i in range(scan_toc_lim):
+        if _is_body_blocker(i):
+            break
+        if _TOC_SELF_ENTRY_RE.match(_entry_full_title(primary_entries[i])):
+            fm_end = i + 1
+
+    # 2. Continue across any immediately following standard front-matter or Roman-paged entries
+    while fm_end < len(primary_entries) - 1:
+        if _is_body_blocker(fm_end):
+            break
+        e = primary_entries[fm_end]
+        ft = _entry_full_title(e)
+        if _FRONT_MATTER_RE.match(ft) or _TOC_SELF_ENTRY_RE.match(ft):
+            fm_end += 1
+            continue
+        if _is_roman_numeral_page(e.get("printed_page")):
+            has_upcoming_body = any(
+                str(nxt.get("printed_page") or "").strip().isdigit()
+                or bool(_EXPLICIT_CHAPTER_OR_PART_RE.match(_entry_full_title(nxt)))
+                or bool(nxt.get("is_part_divider"))
+                for nxt in primary_entries[fm_end + 1 : fm_end + 13]
+            )
+            if has_upcoming_body:
+                fm_end += 1
+                continue
+        break
+    return fm_end
+
+
+def _make_resolved_front_item(
+    entry: dict[str, Any],
+    pdf_page: int,
+    *,
+    confidence: str = "medium",
+    title_score: float = 0.0,
+) -> dict[str, Any]:
+    return {
+        "label": str(entry.get("label") or "").strip(),
+        "title": str(entry.get("title") or "").strip(),
+        "printed_page": entry.get("printed_page"),
+        "level": int(entry.get("level", 1)),
+        "pdf_page": int(pdf_page),
+        "confidence": confidence,
+        "signals": {
+            "title_score": title_score,
+            "prominent_title": False,
+            "offset_diff": None,
+            "anchored_offset": False,
+            "delta_consistent": False,
+        },
+    }
+
+
+def _align_primary_entries_two_phase(
+    primary_entries: list[dict[str, Any]],
+    features: list[dict[str, Any]],
+    body_size: float,
+    offset_model: dict[str, Any],
+    toc_pages: set[int],
+    doc_labels: dict[str, int],
+    *,
+    min_body_page: int,
+    max_page: int,
+) -> list[dict[str, Any]]:
+    """Two-phase alignment: align body/back entries first after TOC, then scope front-matter entries before body.
+
+    Eliminates pre-TOC front-matter bleed (entries listed in the TOC that actually live before or at the TOC
+    pages, which otherwise got forced into body pages when `min_page = max(toc_pages) + 1`).
+    """
+    fm_end = _find_front_matter_prefix_len(primary_entries)
+    if fm_end <= 0 or min_body_page <= 1:
+        return _align_entries_dp(
+            primary_entries,
+            features,
+            body_size,
+            offset_model,
+            toc_pages,
+            doc_labels,
+            min_page=min_body_page,
+            max_page=max_page,
+        )
+
+    front_entries = primary_entries[:fm_end]
+    body_entries = primary_entries[fm_end:]
+    resolved_body = _align_entries_dp(
+        body_entries,
+        features,
+        body_size,
+        offset_model,
+        toc_pages,
+        doc_labels,
+        min_page=min_body_page,
+        max_page=max_page,
+    )
+    if not resolved_body or int(resolved_body[0]["pdf_page"]) <= 1:
+        return _align_entries_dp(
+            primary_entries,
+            features,
+            body_size,
+            offset_model,
+            toc_pages,
+            doc_labels,
+            min_page=min_body_page,
+            max_page=max_page,
+        )
+
+    fm_hi = int(resolved_body[0]["pdf_page"]) - 1
+    toc_self_idx = -1
+    for i, e in enumerate(front_entries):
+        if _TOC_SELF_ENTRY_RE.match(_entry_full_title(e)):
+            toc_self_idx = i
+
+    resolved_front: list[dict[str, Any]] = []
+    if toc_self_idx >= 0 and toc_pages and 1 <= min(toc_pages) <= fm_hi:
+        toc_min = min(toc_pages)
+        toc_max = max(toc_pages)
+        pre_entries = front_entries[:toc_self_idx]
+        mid_entry = front_entries[toc_self_idx]
+        post_entries = front_entries[toc_self_idx + 1 :]
+
+        if pre_entries:
+            if toc_min > 1:
+                resolved_front.extend(
+                    _align_entries_dp(
+                        pre_entries,
+                        features,
+                        body_size,
+                        offset_model,
+                        toc_pages,
+                        doc_labels,
+                        min_page=1,
+                        max_page=toc_min - 1,
+                    )
+                )
+            else:
+                resolved_front.extend(_make_resolved_front_item(e, 1, confidence="medium") for e in pre_entries)
+
+        resolved_front.append(_make_resolved_front_item(mid_entry, toc_min, confidence="high", title_score=1.0))
+
+        if post_entries:
+            if toc_max < fm_hi:
+                resolved_front.extend(
+                    _align_entries_dp(
+                        post_entries,
+                        features,
+                        body_size,
+                        offset_model,
+                        toc_pages,
+                        doc_labels,
+                        min_page=toc_max + 1,
+                        max_page=fm_hi,
+                    )
+                )
+            else:
+                resolved_front.extend(_make_resolved_front_item(e, fm_hi, confidence="medium") for e in post_entries)
+    else:
+        avail_fm = [p for p in range(1, fm_hi + 1) if p not in toc_pages]
+        if avail_fm:
+            resolved_front = _align_entries_dp(
+                front_entries,
+                features,
+                body_size,
+                offset_model,
+                toc_pages,
+                doc_labels,
+                min_page=1,
+                max_page=fm_hi,
+            )
+        else:
+            resolved_front = [_make_resolved_front_item(e, fm_hi, confidence="medium") for e in front_entries]
+
+    return resolved_front + resolved_body
 
 
 def _build_candidate_snippets(

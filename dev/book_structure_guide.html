@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giải phẫu Sách Mô phỏng 268 Trang — Chuẩn Công nghiệp &amp; Chiếu Chính sách Luka-Loop</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --border: #d8e0ec;
+      --fg: #131c2e;
+      --muted: #51607a;
+      --code-fg: #1d3557;
+      --primary: #0369a1;
+      --primary-fg: #ffffff;
+      --fm: #2563eb;
+      --bm: #059669;
+      --bk: #d97706;
+      --ok: #15803d;
+      --warn: #b45309;
+      --err: #b91c1c;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0f172a;
+      --card: #162033;
+      --border: #2a3952;
+      --fg: #e6edf7;
+      --muted: #9aa9c1;
+      --code-fg: #bae6fd;
+      --primary: #38bdf8;
+      --primary-fg: #082032;
+      --fm: #60a5fa;
+      --bm: #34d399;
+      --bk: #fbbf24;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    code, pre, .mono {
+      font-family: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+    }
+
+    code {
+      font-size: 0.92em;
+      color: var(--code-fg);
+      background: color-mix(in srgb, var(--primary) 8%, transparent);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .header-info { flex: 1 1 520px; min-width: 0; }
+    .header-info h1 {
+      margin: 6px 0;
+      font-size: 20px;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+    .header-info p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 820px;
+    }
+
+    .header-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      line-height: 1.2;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      line-height: 1.25;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    .zone-fm-bg { background: color-mix(in srgb, var(--fm) 10%, transparent); border-color: color-mix(in srgb, var(--fm) 35%, var(--border)); }
+    .zone-fm-badge { background: color-mix(in srgb, var(--fm) 15%, transparent); color: var(--fm); border-color: color-mix(in srgb, var(--fm) 42%, transparent); }
+    .zone-bm-bg { background: color-mix(in srgb, var(--bm) 10%, transparent); border-color: color-mix(in srgb, var(--bm) 35%, var(--border)); }
+    .zone-bm-badge { background: color-mix(in srgb, var(--bm) 15%, transparent); color: var(--bm); border-color: color-mix(in srgb, var(--bm) 42%, transparent); }
+    .zone-bk-bg { background: color-mix(in srgb, var(--bk) 11%, transparent); border-color: color-mix(in srgb, var(--bk) 38%, var(--border)); }
+    .zone-bk-badge { background: color-mix(in srgb, var(--bk) 16%, transparent); color: var(--bk); border-color: color-mix(in srgb, var(--bk) 44%, transparent); }
+    .edge-badge { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 42%, transparent); }
+    .ok-badge { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 42%, transparent); }
+    .muted-badge { color: var(--muted); background: transparent; }
+
+    .zone-summary {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(92px, 1fr));
+      gap: 8px;
+      text-align: center;
+    }
+    .zone-pill {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .zone-pill .big { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .zone-pill .sub { color: var(--muted); font-size: 12px; }
+
+    .btn {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      cursor: pointer;
+      transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+    }
+
+    .spine-wrap { margin-top: 14px; }
+    .spine-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .spine-bar {
+      width: 100%;
+      height: 28px;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .spine-seg {
+      height: 100%;
+      border: 0;
+      padding: 0;
+      min-width: 3px;
+      cursor: pointer;
+      border-right: 1px solid var(--bg);
+      transition: opacity 0.12s ease;
+    }
+    .spine-seg:hover { opacity: 1 !important; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding-bottom: 2px;
+    }
+    .tab-btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--fg); border-color: var(--primary); }
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+    }
+
+    .hidden { display: none !important; }
+    .section-stack { display: flex; flex-direction: column; gap: 18px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      padding: 12px 14px;
+    }
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    .zone-banner {
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .zone-banner .z-title { font-size: 14px; font-weight: 700; }
+    .zone-banner .z-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .unit-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      min-width: 0;
+      box-shadow: var(--shadow);
+      transition: border-color 0.14s ease;
+    }
+    .unit-card:hover { border-color: var(--primary); }
+    .unit-card.selected { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+    .unit-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .unit-en { font-size: 14px; font-weight: 700; line-height: 1.35; }
+    .unit-vi { font-size: 12.5px; font-weight: 600; margin-top: 2px; }
+    .unit-desc { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
+
+    .page-sketch {
+      background: var(--bg);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .sketch-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sub-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .sub-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+    }
+
+    .unit-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .controls-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .controls-head h2, .section-head h2, .section-head h3 {
+      margin: 0 0 3px;
+      font-size: 15px;
+    }
+    .controls-head p, .section-head p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .ctrl-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .ctrl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .ctrl-val { font-size: 14px; font-weight: 700; color: var(--primary); }
+    .ctrl-box input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .ctrl-box select, .search-input {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 12px;
+    }
+    .ctrl-hint { color: var(--muted); font-size: 12px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .kpi-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12px;
+    }
+    .kpi-label { color: var(--muted); }
+    .kpi-val { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      align-items: start;
+    }
+    .col-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .col-head h3 { margin: 0 0 2px; font-size: 14px; }
+    .col-head p { margin: 0; font-size: 12px; color: var(--muted); }
+
+    .gt-list { display: flex; flex-direction: column; gap: 7px; }
+    .gt-row {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .gt-row:hover { border-color: var(--primary); }
+    .gt-row-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+    .gt-title { font-weight: 600; }
+
+    .proj-list { display: flex; flex-direction: column; gap: 9px; }
+    .proj-item {
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      padding: 11px 12px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .proj-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .proj-fname { font-weight: 700; word-break: break-all; }
+    .proj-notes { margin: 2px 0 0; padding-left: 18px; color: var(--muted); }
+    .proj-notes li { margin-bottom: 2px; }
+
+    .src-btn {
+      font-size: 12px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    .src-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+    .table-wrap { overflow-x: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 700; white-space: nowrap; }
+
+    .glossary-grid, .axes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .gloss-item, .axis-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .gloss-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; }
+    .gloss-en { font-size: 13.5px; font-weight: 700; }
+    .gloss-ref { padding-top: 6px; border-top: 1px solid var(--border); }
+    .axis-item ul { margin: 0; padding-left: 18px; color: var(--fg); }
+    .axis-item li { margin-bottom: 4px; }
+
+    .detail-panel {
+      border: 2px solid var(--primary);
+      background: var(--card);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .detail-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      font-size: 12px;
+    }
+    .json-pre {
+      margin: 0;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--code-fg);
+    }
+
+    @media (max-width: 1024px) {
+      .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .two-col, .detail-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 680px) {
+      .card-grid, .controls-grid, .glossary-grid, .axes-grid { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .header-right { align-items: flex-start; width: 100%; }
+      .zone-summary { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="card">
+      <div class="header-top">
+        <div class="header-info">
+          <div class="badge-row">
+            <span class="badge zone-fm-badge">NISO BITS + EPUB 3 + ICDAR BSE</span>
+            <span class="badge muted-badge">Sách mô phỏng khung · 268 trang PDF · Chạy độc lập ngoại tuyến</span>
+          </div>
+          <h1>Giải phẫu Khung Sách Chuẩn &amp; Cơ chế Chiếu Chính sách Luka-Loop</h1>
+          <p>
+            Cuốn sách mô phỏng dưới đây chỉ gồm <strong>các khung cấu trúc</strong> (không tạo nội dung thật) nhưng hội đủ mọi khái niệm chuẩn công nghiệp và các tình huống biên phổ biến trên sách thật.
+            Trong mỗi khung có đầy đủ <strong>thuật ngữ tiếng Anh gốc</strong> và <strong>giải thích tiếng Việt</strong>.
+          </p>
+        </div>
+
+        <div class="header-right">
+          <button id="theme-toggle" class="btn" onclick="toggleTheme()" aria-label="Chuyển giao diện Sáng/Tối">Chế độ Tối</button>
+          <div class="zone-summary">
+            <div class="zone-pill zone-fm-bg">
+              <div class="big" style="color: var(--fm)">p.1–16</div>
+              <div class="sub">Front (16p)</div>
+            </div>
+            <div class="zone-pill zone-bm-bg">
+              <div class="big" style="color: var(--bm)">p.17–238</div>
+              <div class="sub">Body (222p)</div>
+            </div>
+            <div class="zone-pill zone-bk-bg">
+              <div class="big" style="color: var(--bk)">p.239–268</div>
+              <div class="sub">Back (30p)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visual Proportional Book Spine Bar -->
+      <div class="spine-wrap">
+        <div class="spine-meta">
+          <span>Bản đồ tỷ lệ 268 trang vật lý (nhấp vào từng đoạn hoặc khung bên dưới để xem JSON Ground Truth)</span>
+          <span class="mono">Offset trang in = +16 (tr. in 1 = PDF p.17)</span>
+        </div>
+        <div id="spine-bar" class="spine-bar"></div>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" aria-label="Chế độ xem">
+      <button id="tab-anatomy" class="tab-btn active" onclick="switchTab('anatomy')">
+        1. Khung Giải phẫu Từng Phần Sách (22 khung)
+      </button>
+      <button id="tab-projection" class="tab-btn" onclick="switchTab('projection')">
+        2. Thử nghiệm: Ground Truth (Cố định) ↔ Cắt kiểu Luka-Loop (Động)
+      </button>
+      <button id="tab-glossary" class="tab-btn" onclick="switchTab('glossary')">
+        3. Từ điển Khái niệm Song ngữ &amp; Cách Chấm 4 Trục
+      </button>
+    </nav>
+
+    <!-- TAB 1: ANATOMY BLUEPRINT -->
+    <section id="panel-anatomy" class="section-stack">
+      <div class="card toolbar">
+        <div class="toolbar-group">
+          <span style="color: var(--muted)">Lọc nhanh:</span>
+          <button class="btn active filter-btn" data-filter="all" onclick="setAnatomyFilter('all')">Tất cả (22 khung)</button>
+          <button class="btn filter-btn" data-filter="frontmatter" onclick="setAnatomyFilter('frontmatter')">Frontmatter (Đầu sách)</button>
+          <button class="btn filter-btn" data-filter="bodymatter" onclick="setAnatomyFilter('bodymatter')">Bodymatter (Thân sách)</button>
+          <button class="btn filter-btn" data-filter="backmatter" onclick="setAnatomyFilter('backmatter')">Backmatter (Cuối sách)</button>
+          <button class="btn filter-btn" data-filter="edge" onclick="setAnatomyFilter('edge')">Chỉ xem 9 tình huống biên đặc biệt</button>
+        </div>
+        <span style="color: var(--muted)">Phủ kín 100% trang 1..268 (0 trang bị bỏ sót)</span>
+      </div>
+
+      <div id="anatomy-container" class="section-stack"></div>
+    </section>
+
+    <!-- TAB 2: INTERACTIVE POLICY PROJECTION -->
+    <section id="panel-projection" class="section-stack hidden">
+      <div class="card">
+        <div class="controls-head">
+          <div>
+            <h2>Bảng điều khiển Chính sách Luka-Loop (PolicyConfig)</h2>
+            <p>
+              Kéo các thanh trượt bên dưới: <strong>cột trái (Ground Truth chuẩn) không đổi một ký tự nào</strong>, trong khi <strong>cột phải (kết quả cắt &amp; luật chấm điểm)</strong> tự động suy diễn logic theo thời gian thực.
+            </p>
+          </div>
+          <button onclick="resetPolicy()" class="btn">Đặt lại mặc định Luka-Loop (5p / 100p)</button>
+        </div>
+
+        <div class="controls-grid">
+          <div class="ctrl-box">
+            <div class="ctrl-row">
+              <label for="ctrl-min-pages"><strong>Gộp khối vụn (&lt; N trang)</strong></label>
+              <span id="val-min-pages" class="mono ctrl-val">5 trang</span>
+            </div>
+            <input id="ctrl-min-pages" type="range" min="1" max="10" value="5" oninput="updatePolicy()" />
+            <div class="ctrl-hint">Đặt <code>1</code> để tắt gộp; mặc định Luka-Loop là <code>5</code> (v1.1.63 là <code>3</code>).</div>
+          </div>
+
+          <div class="ctrl-box">
+            <div class="ctrl-row">
+              <label for="ctrl-max-pages"><strong>Chẻ chương dài (&gt; M trang)</strong></label>
+              <span id="val-max-pages" class="mono ctrl-val">100 trang</span>
+            </div>
+            <input id="ctrl-max-pages" type="range" min="60" max="140" step="10" value="100" oninput="updatePolicy()" />
+            <div class="ctrl-hint">Thử kéo <code>70</code>, <code>100</code>, <code>120</code> để xem Chương 4 (116p) tự tách/giữ nguyên.</div>
+          </div>
+
+          <div class="ctrl-box">
+            <strong>Hấp thụ trang ngăn Part (&le; 2p)</strong>
+            <label style="display:flex; align-items:center; gap:8px; padding-top:4px; cursor:pointer;">
+              <input id="ctrl-absorb-part" type="checkbox" checked style="width:16px; height:16px; accent-color:var(--primary);" onchange="updatePolicy()" />
+              <span id="val-absorb-part">Đang BẬT (gộp vào chương liền sau)</span>
+            </label>
+            <div class="ctrl-hint">Tắt đi sẽ tách riêng Part I (p.17–18) &amp; Part II (p.93–94).</div>
+          </div>
+
+          <div class="ctrl-box">
+            <label for="ctrl-epilogue"><strong>Ánh xạ vai trò của <code>epilogue</code></strong></label>
+            <select id="ctrl-epilogue" onchange="updatePolicy()">
+              <option value="bodymatter" selected>bodymatter (chương chính — Luka-Loop v1.1.64+)</option>
+              <option value="backmatter">backmatter (phần cuối sách — kiểu cũ)</option>
+            </select>
+            <div class="ctrl-hint">Đổi 1 dòng bảng ánh xạ trong bộ chấm, không sửa Ground Truth.</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="proj-kpis" class="kpi-grid"></div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="col-head">
+            <div>
+              <h3>Bên trái: Ground Truth Chuẩn (Bất biến)</h3>
+              <p>22 đơn vị gốc theo chuẩn NISO BITS / EPUB 3 — không bao giờ đổi</p>
+            </div>
+            <span class="badge ok-badge">KHÓA CỨNG</span>
+          </div>
+          <div id="gt-column" class="gt-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="col-head">
+            <div>
+              <h3>Bên phải: Kế hoạch Cắt Suy diễn &amp; Luật Chấm</h3>
+              <p>Tự tính toán logic từ cột trái + PolicyConfig đang chọn</p>
+            </div>
+            <span id="proj-count-badge" class="badge zone-bm-badge"></span>
+          </div>
+          <div id="proj-column" class="proj-list"></div>
+        </div>
+      </div>
+
+      <div class="card section-head">
+        <h3>Cách Bộ Chấm tự suy ra "Ranh giới nào Bắt buộc / Được phép gộp / Chấp nhận ±1"</h3>
+        <p>Minh họa cụ thể cơ chế suy logic từ chuẩn công nghiệp chung sang cách cắt tối ưu dịch thuật của Luka-Loop.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mốc trang PDF</th>
+                <th>Điểm chuyển giao trong Ground Truth</th>
+                <th>Phân loại luật chấm (tự suy diễn)</th>
+                <th>Giải thích logic chấm điểm</th>
+              </tr>
+            </thead>
+            <tbody id="boundary-table"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: GLOSSARY & 4-AXIS SCORING -->
+    <section id="panel-glossary" class="section-stack hidden">
+      <div class="card section-head">
+        <div class="controls-head" style="border-bottom:0; margin-bottom:0; padding-bottom:0;">
+          <div>
+            <h2>Từ điển Khái niệm Song ngữ (Tiếng Anh gốc → Nghĩa tiếng Việt)</h2>
+            <p>Toàn bộ thuật ngữ xuất bản số và benchmark phân tích tài liệu dùng trong đặc tả</p>
+          </div>
+          <div style="width: 280px; max-width: 100%;">
+            <input id="glossary-search" class="search-input" type="text" placeholder="Tìm nhanh (vd: verso, prelims, colophon...)" oninput="renderGlossary()" />
+          </div>
+        </div>
+        <div id="glossary-grid" class="glossary-grid"></div>
+      </div>
+
+      <div class="card section-head">
+        <h2>Minh họa 4 Trục Chấm điểm ngay trên cuốn sách mô phỏng 268 trang</h2>
+        <div class="axes-grid">
+          <div class="axis-item">
+            <strong style="color: var(--fm)">Trục 1 — Nhận diện &amp; Trích xuất Mục lục in (Tầng 1, Chặng 1)</strong>
+            <div style="color: var(--muted)">So sánh trang mục lục mã tìm ra với <code>printed_toc.toc_pages = [6, 7, 8, 9]</code>.</div>
+            <ul>
+              <li>Tìm đúng <code>[6, 7, 8, 9]</code> → <strong>Exact Match = 100%</strong>, <strong>F1 = 100%</strong>.</li>
+              <li>Lấy nhầm thêm trang 10 (<em>List of Figures</em>) → Precision giảm còn <code>4/5 = 80%</code>.</li>
+              <li>Chỉ lấy <code>[6, 7]</code> mà <strong>không</strong> bật <code>toc_coverage_warning</code> → tính là <strong>1 ca Silent Truncation (cắt cụt im lặng)</strong>.</li>
+            </ul>
+          </div>
+
+          <div class="axis-item">
+            <strong style="color: var(--bm)">Trục 2 — Định vị Ranh giới bằng DP (Tầng 1, Chặng 2: ResolveSplit)</strong>
+            <div style="color: var(--muted)">Bộ chấm tự trích mọi mục có <code>in_printed_toc = true</code> làm đầu vào chuẩn cho <code>ResolveSplit</code> (độc lập 100% với LLM).</div>
+            <ul>
+              <li>Định vị Chapter 1 đúng <code>p.19</code> (trang ảnh mở chương) → <strong>Align Exact &plusmn;0p</strong>.</li>
+              <li>Định vị Chapter 1 lệch sang <code>p.20</code> → <strong>Within &plusmn;1p</strong> (không đạt Exact).</li>
+              <li>Định vị sai trang <code>p.24</code> nhưng vẫn tự tin báo <code>confidence = "high"</code> → bị phạt nặng ở <strong>Silent High-Conf Error</strong>.</li>
+            </ul>
+          </div>
+
+          <div class="axis-item">
+            <strong style="color: var(--bk)">Trục 3 — Kế hoạch Chia sách End-to-End (Chuẩn gốc + Chính sách)</strong>
+            <div style="color: var(--muted)">Chấm đồng thời cả chuẩn xuất bản thuần và độ tuân thủ chính sách Luka-Loop:</div>
+            <ul>
+              <li><strong>Zone Exact (BITS/EPUB 3):</strong> Đúng chính xác ranh giới đầu→thân (<code>p.17</code>) và thân→cuối (<code>p.239</code>).</li>
+              <li><strong>Boundary F1 (Policy-aware):</strong> Gộp Chapter 2 (3p) hay Glossary (3p) trong cùng miền → <strong>không bị trừ điểm</strong>; nhưng gộp xuyên miền → <strong>Lỗi nghiêm trọng</strong>.</li>
+              <li><strong>Clean Subsplit:</strong> Chẻ Chapter 4 (116p) đúng tại <code>p.156</code> (Mục 4.3) → <strong>100% Clean</strong>; chẻ tại <code>p.153</code> → <strong>Bad Subsplit</strong>.</li>
+            </ul>
+          </div>
+
+          <div class="axis-item">
+            <strong style="color: var(--warn)">Trục 4 — An toàn, Cờ Cảnh báo &amp; Hiệu năng</strong>
+            <div style="color: var(--muted)">Bảo đảm không bao giờ đánh đổi tính toàn vẹn dữ liệu lấy điểm số:</div>
+            <ul>
+              <li><strong>Page Conservation:</strong> Tổng số trang các tệp cắt phải luôn đúng <code>268/268</code> (0 hở, 0 trùng).</li>
+              <li><strong>Shared-page (p.266):</strong> Vì <em>Colophon</em> bắt đầu giữa trang 266 chung với cuối <em>Index</em>, bộ chấm chấp nhận ranh giới <code>p.266</code> hoặc <code>p.267</code> miễn bảo toàn đủ trang.</li>
+              <li><strong>Visual Guard FP/FN:</strong> Kiểm tra không bật cảnh báo giả khi mục lục đã đủ, và bắt buộc bật khi sót chương.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Detail Inspector -->
+    <div id="detail-panel" class="detail-panel hidden">
+      <div class="detail-top">
+        <div id="detail-header"></div>
+        <button onclick="closeDetail()" class="btn">Đóng ✕</button>
+      </div>
+      <div id="detail-body" class="detail-grid"></div>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // THEME HANDLING (works completely offline in any browser)
+    // =========================================================================
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      const btn = document.getElementById('theme-toggle');
+      if (btn) btn.textContent = t === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try { localStorage.setItem('luka-book-guide-theme', next); } catch (e) {}
+    }
+    (function initTheme() {
+      let saved = null;
+      try { saved = localStorage.getItem('luka-book-guide-theme'); } catch (e) {}
+      if (saved === 'dark' || saved === 'light') {
+        applyTheme(saved);
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        applyTheme('dark');
+      } else {
+        applyTheme('light');
+      }
+    })();
+
+    // =========================================================================
+    // GROUND TRUTH CHUẨN CÔNG NGHIỆP CỦA CUỐN SÁCH MÔ PHỎNG (268 TRANG)
+    // =========================================================================
+    const MOCK_BOOK = {
+      total_pages: 268,
+      printed_toc: {
+        has_printed_toc: true,
+        brief_toc_pages: [5],
+        toc_pages: [6, 7, 8, 9]
+      },
+      zones: {
+        frontmatter: [1, 16],
+        bodymatter: [17, 238],
+        backmatter: [239, 268]
+      },
+      units: [
+        {
+          id: "u01", zone: "frontmatter", semantic_type: "prelims", level: 1,
+          en_term: "Front Preliminaries (Cover, Half-title, Title Page, Copyright, Dedication)",
+          vi_name: "Các trang mở đầu mang tính thủ tục (Bìa, Nửa bìa, Trang tên sách, Bản quyền, Đề tặng)",
+          title: "Front Preliminaries",
+          start_page: 1, end_page: 4, printed_page: null,
+          shared_start_page: false, in_printed_toc: false, is_edge: false,
+          sketch: ["[p.1] Bìa sách (Cover)", "[p.2] Trang tên rút gọn (Half-title)", "[p.3] Trang tên đầy đủ (Title Page)", "[p.4] Bản quyền & Đề tặng (Copyright)"],
+          explain_vi: "Theo chuẩn xuất bản BITS/EPUB 3, các trang này đều nằm trong Front Matter. Vì chúng rất ngắn (1 trang/loại) và không bao giờ cần tách riêng khi cắt sách, ta gom gọn thành một nút 'prelims' trong Ground Truth để tiết kiệm công gán nhãn mà không mất độ chính xác."
+        },
+        {
+          id: "u02", zone: "frontmatter", semantic_type: "toc", is_brief_toc: true, level: 1,
+          en_term: "Brief Contents (Short TOC)",
+          vi_name: "Mục lục tóm tắt (chỉ liệt kê tên Phần & Chương lớn)",
+          title: "Brief Contents",
+          start_page: 5, end_page: 5, printed_page: "iv",
+          shared_start_page: false, in_printed_toc: false, is_edge: true, edge_tag: "Tình huống biên: Brief vs Detailed TOC",
+          sketch: ["[p.5 | tr.in iv] BRIEF CONTENTS", "Part I: Foundations .......... 1", "  1. Introduction ............ 3", "  2. Quick Bridge ........... 37", "Part II: Advanced ........... 77"],
+          explain_vi: "Nhiều giáo trình dày có 1 trang Mục lục tóm tắt trước Mục lục chi tiết. Trong Ground Truth, ta ghi riêng vào trường 'brief_toc_pages: [5]' (tách khỏi 'toc_pages: [6,7,8,9]') để bộ chấm biết trang 5 là mục lục phụ, không nhầm với mục lục chính."
+        },
+        {
+          id: "u03", zone: "frontmatter", semantic_type: "toc", level: 1,
+          en_term: "Table of Contents / Detailed Contents (toc_pages)",
+          vi_name: "Mục lục chi tiết chính thức (mục tiêu chấm Trục 1)",
+          title: "Table of Contents",
+          start_page: 6, end_page: 9, printed_page: "v",
+          shared_start_page: false, in_printed_toc: false, is_edge: false,
+          sketch: ["[p.6–9 | tr.in v–viii] CONTENTS", "Foreword ................. x", "Preface ................. xii", "Part I: Foundations ...... 1", "  Chapter 1 .............. 3", "  Chapter 4 ............. 79 (kèm 4.1–4.4)"],
+          explain_vi: "Đây là tập trang mục lục in chính đầy đủ nhất của cuốn sách (toc_pages = [6, 7, 8, 9]). Ở Tầng 1, công cụ InspectBook được chấm trực tiếp xem có tìm đúng đủ 4 trang này không (TOC Exact Match & TOC Page F1) và đọc text ra có bị trộn cột hay cắt cụt đuôi không."
+        },
+        {
+          id: "u04", zone: "frontmatter", semantic_type: "loi_lot", level: 1,
+          en_term: "List of Figures / List of Tables (LOI / LOT)",
+          vi_name: "Danh mục Hình ảnh & Bảng biểu (KHÔNG phải mục lục chính)",
+          title: "List of Figures and Tables",
+          start_page: 10, end_page: 10, printed_page: "ix",
+          shared_start_page: false, in_printed_toc: false, is_edge: true, edge_tag: "Bẫy hay gặp: Không nằm trong toc_pages",
+          sketch: ["[p.10 | tr.in ix] LIST OF FIGURES", "Fig 1.1 System diagram ..... 5", "Fig 3.2 Error curve ....... 48", "Table 4.1 Parameters ..... 102"],
+          explain_vi: "Danh mục hình/bảng trông rất giống mục lục (cũng có dòng chấm + số trang tăng dần ở cuối dòng!), nên thuật toán kém rất hay nuốt nhầm trang này vào toc_pages. Ground Truth tách rõ là 'loi_lot' và loại khỏi toc_pages để đo khả năng dừng đúng chỗ của bộ tách mục lục."
+        },
+        {
+          id: "u05", zone: "frontmatter", semantic_type: "foreword", level: 1,
+          en_term: "Foreword",
+          vi_name: "Lời tựa / Lời giới thiệu (do người khác, không phải tác giả, viết)",
+          title: "Foreword",
+          start_page: 11, end_page: 12, printed_page: "x",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.11–12 | tr.in x–xi] FOREWORD", "Đoạn giới thiệu của chủ biên / chuyên gia phản biện về tầm quan trọng của cuốn sách..."],
+          explain_vi: "Theo chuẩn xuất bản tiếng Anh, 'Foreword' là lời giới thiệu do người ngoài viết, còn 'Preface' do chính tác giả viết. Cả hai đều thuộc miền frontmatter, nhưng có mặt trong Mục lục in (in_printed_toc = true) nên vẫn được đưa vào kiểm tra định vị ở Trục 2."
+        },
+        {
+          id: "u06", zone: "frontmatter", semantic_type: "preface", level: 1,
+          en_term: "Preface + Blank Verso Page",
+          vi_name: "Lời nói đầu (tác giả viết) + Trang trắng đệm mặt sau",
+          title: "Preface",
+          start_page: 13, end_page: 14, printed_page: "xii",
+          shared_start_page: false, in_printed_toc: true, is_edge: true, edge_tag: "Quy tắc biên #1: Trang trắng (Blank verso)",
+          sketch: ["[p.13 | tr.in xii] PREFACE (nội dung)", "[p.14] (TRANG TRẮNG — Blank verso để mục sau mở ở trang lẻ bên phải)"],
+          explain_vi: "Quy tắc biên #1: Sách in chuẩn hay chèn trang trắng (blank verso) để mục tiếp theo bắt đầu ở trang phải (recto). Trang trắng p.14 thuộc về CUỐI phần Preface đứng trước nó — tuyệt đối không tính là trang đầu của phần Acknowledgments kế tiếp!"
+        },
+        {
+          id: "u07", zone: "frontmatter", semantic_type: "acknowledgments", level: 1,
+          en_term: "Acknowledgments (in Front Matter)",
+          vi_name: "Lời cảm ơn (nằm ở phần đầu sách)",
+          title: "Acknowledgments",
+          start_page: 15, end_page: 15, printed_page: "xiv",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.15 | tr.in xiv] ACKNOWLEDGMENTS", "Tác giả cảm ơn đồng nghiệp, cơ quan tài trợ, nhà xuất bản..."],
+          explain_vi: "Khi Acknowledgments nằm ở đầu sách (trang La Mã trước Chương 1), nó thuộc zone = frontmatter. (Nếu một cuốn sách khác đặt Acknowledgments ở 15% cuối sách sau Chương cuối, khi đó nó mới thuộc zone = backmatter.)"
+        },
+        {
+          id: "u08", zone: "frontmatter", semantic_type: "notation", level: 1,
+          en_term: "List of Symbols & Notation (End of Front Matter)",
+          vi_name: "Bảng Ký hiệu & Quy ước (Trang cuối cùng của Front Matter)",
+          title: "Notation and Conventions",
+          start_page: 16, end_page: 16, printed_page: "xv",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.16 | tr.in xv] NOTATION", "α: hệ số suy giảm | ℝⁿ: không gian thực...", "── HẾT MIỀN FRONTMATTER TẠI TRANG 16 ──"],
+          explain_vi: "Đây là mốc kết thúc miền frontmatter (zones.frontmatter = [1, 16]). Ranh giới chuyển từ p.16 sang p.17 (frontmatter → bodymatter) là RANH GIỚI CỨNG: dù theo chính sách nào cũng không được phép gộp xuyên qua đường ranh này."
+        },
+        {
+          id: "u09", zone: "bodymatter", semantic_type: "part", level: 1, is_divider_only: true,
+          en_term: "Part Divider (is_divider_only: true)",
+          vi_name: "Trang ngăn Phần I (chỉ có tên Phần + trang trắng, không có nội dung dài)",
+          title: "Part I: Foundations", toc_label: "Part I", toc_title: "Foundations",
+          start_page: 17, end_page: 18, printed_page: "1",
+          shared_start_page: false, in_printed_toc: true, is_edge: true, edge_tag: "Quy tắc biên #3: Trang ngăn Part (0–2p)",
+          sketch: ["[p.17 | tr.in 1]   PART I", "          FOUNDATIONS", "[p.18] (Trang trắng mặt sau của trang ngăn Phần)"],
+          explain_vi: "Quy tắc biên #3: Trong Ground Truth chuẩn, ta ghi nguyên bản đây là một nút 'part' riêng ở p.17–18 với cờ 'is_divider_only: true'. Khi chấm chính sách Luka-Loop (hấp thụ trang ngăn ≤ 2 trang vào chương liền sau), bộ chấm tự suy ra Chapter 1 được phép bắt đầu tại p.17 (gồm cả Part I) mà không bị phạt là lệch trang!"
+        },
+        {
+          id: "u10", zone: "bodymatter", semantic_type: "chapter", level: 2, parent_id: "u09",
+          en_term: "Chapter 1 + Chapter Opener Spread (Image/Epigraph page)",
+          vi_name: "Chương 1 (có trang ảnh/đề từ mở chương riêng ở p.19, chữ bắt đầu ở p.20)",
+          title: "Chapter 1: Introduction", toc_label: "Chapter 1", toc_title: "Introduction",
+          start_page: 19, end_page: 52, printed_page: "3",
+          shared_start_page: false, in_printed_toc: true, is_edge: true, edge_tag: "Quy tắc biên #2: Trang ảnh mở chương (Opener)",
+          sketch: ["[p.19 | tr.in 3] CHAPTER 1 — INTRODUCTION", "  [Khung ảnh lớn + trích dẫn đề từ mở chương]", "[p.20 | tr.in 4] 1.1 Bối cảnh bài toán (văn xuôi chính bắt đầu ở đây)", "[p.21–52] Nội dung Chương 1 (tổng 34 trang)"],
+          explain_vi: "Quy tắc biên #2: Dù đoạn văn đầu tiên nằm ở p.20, nhưng p.19 là trang mở đầu chính thức của Chương 1 (mang tiêu đề chương & ảnh mở chương). Vì vậy start_page = 19. Đây chính là lý do bắt buộc phải nhìn mắt vào dải [p-1 | p | p+1] để không cắt bỏ rơi trang ảnh mở chương!"
+        },
+        {
+          id: "u11", zone: "bodymatter", semantic_type: "chapter", level: 2, parent_id: "u09",
+          en_term: "Short Chapter (< 5 pages) — Policy Separation Demo",
+          vi_name: "Chương ngắn chỉ 3 trang (Minh họa tách Ground Truth vs Chính sách)",
+          title: "Chapter 2: Conceptual Bridge", toc_label: "Chapter 2", toc_title: "Conceptual Bridge",
+          start_page: 53, end_page: 55, printed_page: "37",
+          shared_start_page: false, in_printed_toc: true, is_edge: true, edge_tag: "Điểm cốt lõi: Chương ngắn 3p (< 5p)",
+          sketch: ["[p.53 | tr.in 37] CHAPTER 2 — CONCEPTUAL BRIDGE", "[p.54–55] Bài chuyển tiếp ngắn chỉ dài đúng 3 trang"],
+          explain_vi: "Trong Ground Truth chuẩn, Chapter 2 vẫn là một chương độc lập p.53–55 (đúng sự thật khách quan của cuốn sách). Khi chiếu chính sách Luka-Loop (min_part_pages = 5), bộ chấm tự suy ra ranh giới p.53 là 'optional_merge_cut': Luka-Loop gộp Chương 2 vào Chương 1 (cùng miền bodymatter) là ĐÚNG 100%, không cần sửa Ground Truth!"
+        },
+        {
+          id: "u12", zone: "bodymatter", semantic_type: "chapter", level: 2, parent_id: "u09",
+          en_term: "Standard Chapter (Body Matter)",
+          vi_name: "Chương chính tiêu chuẩn (37 trang — khoảng lý tưởng để dịch)",
+          title: "Chapter 3: Core Methodology", toc_label: "Chapter 3", toc_title: "Core Methodology",
+          start_page: 56, end_page: 92, printed_page: "40",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.56 | tr.in 40] CHAPTER 3 — CORE METHODOLOGY", "[p.57–92] Nội dung tiêu chuẩn 37 trang (không quá ngắn <5p, không quá dài >100p)"],
+          explain_vi: "Một chương tiêu chuẩn có độ dài 37 trang (≥ 5p và ≤ 100p). Cả hai biên p.56 và p.93 đều là ranh giới bắt buộc (mandatory_cut) — bất kỳ thuật toán nào gộp nhầm Chương 3 với chương khác hoặc cắt lệch trang đều bị tính lỗi."
+        },
+        {
+          id: "u13", zone: "bodymatter", semantic_type: "part", level: 1, is_divider_only: true,
+          en_term: "Part II Divider",
+          vi_name: "Trang ngăn Phần II (2 trang)",
+          title: "Part II: Advanced Theory & Practice", toc_label: "Part II", toc_title: "Advanced Theory & Practice",
+          start_page: 93, end_page: 94, printed_page: "77",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.93 | tr.in 77] PART II — ADVANCED THEORY & PRACTICE", "[p.94] (Trang trắng đệm trước Chương 4)"],
+          explain_vi: "Tương tự Part I: Ground Truth giữ nguyên nút 'part' riêng ở p.93–94. Bộ chấm cho phép Luka-Loop hấp thụ 2 trang này vào đầu Chương 4 (hoặc giữ riêng nếu chính sách tắt hấp thụ)."
+        },
+        {
+          id: "u14", zone: "bodymatter", semantic_type: "chapter", level: 2, parent_id: "u13",
+          en_term: "Long Chapter (> 60p / > 100p) with Verified Subsections",
+          vi_name: "Chương rất dài 116 trang (Có gán 4 tiểu mục cấp 2 để chấm lát tự chẻ)",
+          title: "Chapter 4: Comprehensive Analysis", toc_label: "Chapter 4", toc_title: "Comprehensive Analysis",
+          start_page: 95, end_page: 210, printed_page: "79",
+          shared_start_page: false, in_printed_toc: true, is_edge: true, edge_tag: "Quy tắc biên #5: Chương > 60p kèm subsections[]",
+          has_internal_subsections: true,
+          subsections: [
+            { title: "4.1 Theoretical Setup", start_page: 95, printed_page: "79", sub_depth: 1, in_printed_toc: true },
+            { title: "4.2 Analytical Derivation", start_page: 128, printed_page: "112", sub_depth: 1, in_printed_toc: true },
+            { title: "4.3 Numerical Algorithms", start_page: 156, printed_page: "140", sub_depth: 1, in_printed_toc: true },
+            { title: "4.4 Convergence Proofs", start_page: 184, printed_page: "168", sub_depth: 1, in_printed_toc: true }
+          ],
+          sketch: ["[p.95  | tr.in 79]  CHAPTER 4 + 4.1 Theoretical Setup (33p)", "[p.128 | tr.in 112] 4.2 Analytical Derivation (28p)", "[p.156 | tr.in 140] 4.3 Numerical Algorithms (28p)  ← Điểm chẻ tối ưu giữa chương!", "[p.184 | tr.in 168] 4.4 Convergence Proofs (27p)"],
+          explain_vi: "Quy tắc biên #5: Vì Chương 4 dài 116 trang (> 60p), Ground Truth gán thêm mảng 'subsections[]' (đã nhìn mắt xác nhận). Khi Luka-Loop chẻ chương >100p thành 2 phần: cắt trúng p.156 (Mục 4.3) được chấm là 'Clean Subsplit' (cắt sạch); còn nếu cắt giữa câu ở p.153 sẽ bị tính là 'Bad Subsplit'!"
+        },
+        {
+          id: "u15", zone: "bodymatter", semantic_type: "chapter", level: 2, parent_id: "u13",
+          en_term: "Final Numbered Chapter",
+          vi_name: "Chương chính cuối cùng (24 trang)",
+          title: "Chapter 5: Real-World Case Studies", toc_label: "Chapter 5", toc_title: "Real-World Case Studies",
+          start_page: 211, end_page: 234, printed_page: "195",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.211–234 | tr.in 195–218] CHAPTER 5 — REAL-WORLD CASE STUDIES (24 trang)"],
+          explain_vi: "Chương chính cuối cùng được đánh số trong thân sách."
+        },
+        {
+          id: "u16", zone: "bodymatter", semantic_type: "epilogue", level: 1,
+          en_term: "Epilogue (Semantic-type Policy Mapping Demo)",
+          vi_name: "Lời kết tác phẩm (4 trang — Minh họa ánh xạ vai trò linh hoạt theo chính sách)",
+          title: "Epilogue: Looking Ahead", toc_label: "Epilogue", toc_title: "Looking Ahead",
+          start_page: 235, end_page: 238, printed_page: "219",
+          shared_start_page: false, in_printed_toc: true, is_edge: true, edge_tag: "Ánh xạ vai trò: bodymatter vs backmatter",
+          sketch: ["[p.235–238 | tr.in 219–222] EPILOGUE — LOOKING AHEAD (4 trang)", "── HẾT MIỀN BODYMATTER TẠI TRANG 238 ──"],
+          explain_vi: "Một số chuẩn coi Epilogue thuộc bodymatter (mạch nội dung chính), số khác coi là backmatter. Trong Ground Truth ta ghi đúng bản chất 'semantic_type: epilogue'. Ở Tab 2, bạn có thể đổi bảng ánh xạ Epilogue từ bodymatter sang backmatter ngay lập tức mà không hề phải đụng vào Ground Truth!"
+        },
+        {
+          id: "u17", zone: "backmatter", semantic_type: "appendix", level: 1,
+          en_term: "Appendix / Annex (Start of Back Matter)",
+          vi_name: "Phụ lục A (Mở đầu phần cuối sách — Back Matter)",
+          title: "Appendix A: Mathematical Proofs", toc_label: "Appendix A", toc_title: "Mathematical Proofs",
+          start_page: 239, end_page: 248, printed_page: "223",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["── BẮT ĐẦU MIỀN BACKMATTER TẠI TRANG 239 ──", "[p.239–248 | tr.in 223–232] APPENDIX A — MATHEMATICAL PROOFS (10 trang)"],
+          explain_vi: "Ranh giới chuyển sang backmatter tại p.239 là RANH GIỚI CỨNG: đảm bảo phần phụ lục/tài liệu tham khảo không bao giờ bị gộp dính vào chương chính cuối cùng."
+        },
+        {
+          id: "u18", zone: "backmatter", semantic_type: "glossary", level: 1,
+          en_term: "Glossary (Short Back-Matter Section < 5p)",
+          vi_name: "Bảng thuật ngữ (3 trang — Chỉ được gộp trong backmatter, cấm gộp lên bodymatter)",
+          title: "Glossary",
+          start_page: 249, end_page: 251, printed_page: "233",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.249–251 | tr.in 233–235] GLOSSARY (3 trang ngắn)"],
+          explain_vi: "Vì chỉ dài 3 trang (< 5p), theo chính sách Luka-Loop nó được phép gộp vào phần liền kề CÙNG MIỀN backmatter (vào Appendix A). Nếu thuật toán gộp nó lên phần bodymatter hoặc nuốt vào phần frontmatter sẽ bị báo lỗi xuyên miền."
+        },
+        {
+          id: "u19", zone: "backmatter", semantic_type: "references", level: 1,
+          en_term: "References / Bibliography",
+          vi_name: "Tài liệu tham khảo (8 trang)",
+          title: "References",
+          start_page: 252, end_page: 259, printed_page: "236",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.252–259 | tr.in 236–243] REFERENCES (8 trang danh mục trích dẫn)"],
+          explain_vi: "Phần trích dẫn cuối sách dài 8 trang (≥ 5p), nên tách thành một tệp backmatter riêng biệt."
+        },
+        {
+          id: "u20", zone: "backmatter", semantic_type: "index", level: 1,
+          en_term: "Index (Ends mid-page on p.266)",
+          vi_name: "Chỉ mục tra cứu (Kết thúc ở nửa trên trang 266)",
+          title: "Index",
+          start_page: 260, end_page: 266, printed_page: "244",
+          shared_start_page: false, in_printed_toc: true, is_edge: false,
+          sketch: ["[p.260–265 | tr.in 244–249] INDEX (A–W)", "[p.266 nửa trên | tr.in 250] INDEX (X–Z kết thúc giữa trang)"],
+          explain_vi: "Chỉ mục tra cứu từ khóa ở cuối sách; trong thực tế rất hay kết thúc lưng chừng trang rồi nhường nửa dưới cho mục cuối như Colophon hoặc About the Author."
+        },
+        {
+          id: "u21", zone: "backmatter", semantic_type: "colophon", level: 1,
+          en_term: "Colophon — Shared Start Page (Run-in boundary)",
+          vi_name: "Thông tin ấn bản / Chế bản (Bắt đầu nửa dưới trang 266 — CHUNG TRANG với cuối Index!)",
+          title: "Colophon & About the Author",
+          start_page: 266, end_page: 267, printed_page: "250",
+          shared_start_page: true, in_printed_toc: false, is_edge: true, edge_tag: "Quy tắc biên #4: Chung 1 trang (shared_start_page)",
+          sketch: ["[p.266 nửa dưới | tr.in 250] COLOPHON (chung trang với cuối Index!)", "[p.267 | tr.in 251] About the Author"],
+          explain_vi: "Quy tắc biên #4: Vì PDF cắt theo trang nguyên (không thể xẻ ngang trang 266 mà không làm trùng trang), Ground Truth đánh dấu 'shared_start_page: true'. Bộ chấm sẽ tự hiểu ranh giới tách tại p.266 hoặc p.267 đều hợp lệ (hoặc gộp nếu < 5p) — không phạt oan công cụ!"
+        },
+        {
+          id: "u22", zone: "backmatter", semantic_type: "back_cover", level: 1,
+          en_term: "Back Cover",
+          vi_name: "Bìa sau (Trang cuối cùng — bảo đảm phủ kín 100% 268/268 trang)",
+          title: "Back Cover",
+          start_page: 268, end_page: 268, printed_page: null,
+          shared_start_page: false, in_printed_toc: false, is_edge: false,
+          sketch: ["[p.268] BÌA SAU (Back Cover — Mã vạch ISBN, giới thiệu sách)", "── KẾT THÚC CUỐN SÁCH 268/268 TRANG ──"],
+          explain_vi: "Bìa sau thường không nằm trong mục lục hay bookmark, nhưng vẫn là một trang vật lý của PDF. Ground Truth luôn phủ kín tới đúng trang cuối cùng để kiểm chứng bất biến bảo toàn 100% số trang."
+        }
+      ]
+    };
+
+    const GLOSSARY_ITEMS = [
+      { en: "Ground Truth (GT)", cat: "Benchmark", vi: "Nhãn chuẩn khách quan — sự thật cấu trúc vốn có của cuốn sách đã kiểm chứng bằng mắt, độc lập với mọi thuật toán hay chính sách cắt riêng.", ref: "Khóa cố định (holdout)" },
+      { en: "Policy Projection", cat: "Benchmark", vi: "Chiếu chính sách — lớp logic nằm trong bộ chấm, nhận (Ground Truth chuẩn + tham số của Luka-Loop) để tự suy ra điểm cắt kỳ vọng mà không phải sửa Ground Truth.", ref: "Tab 2 (thử kéo thanh trượt)" },
+      { en: "Tri-partite Book Model", cat: "Chuẩn BITS / EPUB 3", vi: "Mô hình 3 phân vùng bất biến của mọi cuốn sách: Phần đầu (frontmatter) → Thân sách (bodymatter) → Phần cuối (backmatter).", ref: "p.1–16 | p.17–238 | p.239–268" },
+      { en: "Front Matter (frontmatter)", cat: "Phân vùng", vi: "Toàn bộ phần mở đầu trước nội dung chính: bìa, bản quyền, mục lục, lời tựa, lời nói đầu, lời cảm ơn đầu sách, bảng ký hiệu… Thường đánh số trang La Mã (i, ii, iii).", ref: "u01–u08 (p.1–16)" },
+      { en: "Body Matter (bodymatter)", cat: "Phân vùng", vi: "Nội dung cốt lõi của sách: các Phần (Part), Chương (Chapter), Đơn vị (Unit/Module) và hệ thống tiểu mục bên trong. Thường đánh số trang Ả Rập bắt đầu từ 1.", ref: "u09–u16 (p.17–238)" },
+      { en: "Back Matter (backmatter)", cat: "Phân vùng", vi: "Phần bổ trợ sau nội dung chính: Phụ lục (Appendix/Annex), Bảng thuật ngữ (Glossary), Tài liệu tham khảo (References), Chỉ mục (Index), Colophon, Bìa sau.", ref: "u17–u22 (p.239–268)" },
+      { en: "Front Preliminaries (prelims)", cat: "Đơn vị cấu trúc", vi: "Nhóm các trang thủ tục rất ngắn ở đầu sách (Cover, Half-title, Title Page, Copyright, Dedication) được gom gọn thành 1 nút trong Ground Truth để tránh vụn.", ref: "u01 (p.1–4)" },
+      { en: "Brief Contents vs. Detailed Contents", cat: "Mục lục in", vi: "Mục lục tóm tắt (1–2 trang chỉ ghi tên chương) vs. Mục lục chi tiết (ghi đủ chương + tiểu mục). Ground Truth ghi riêng 'brief_toc_pages' và 'toc_pages'.", ref: "u02 (p.5) vs u03 (p.6–9)" },
+      { en: "LOI / LOT (List of Figures / Tables)", cat: "Mục lục in", vi: "Danh mục hình ảnh / bảng biểu. Dễ làm nhiễu bộ dò mục lục vì có định dạng dấu chấm + số trang giống hệt TOC, nhưng KHÔNG phải mục lục chính.", ref: "u04 (p.10)" },
+      { en: "Foreword vs. Preface", cat: "Đơn vị cấu trúc", vi: "Foreword (Lời tựa/giới thiệu) do người ngoài viết; Preface (Lời nói đầu) do chính tác giả viết. Cả hai đều thuộc frontmatter.", ref: "u05 (p.11–12), u06 (p.13–14)" },
+      { en: "Blank Verso", cat: "Quy tắc biên #1", vi: "Trang trắng ở mặt trái (trang chẵn) chèn giữa hai phần để chương mới mở ở trang phải (recto). Luôn thuộc cuối phần đứng trước, không thuộc đầu chương sau.", ref: "p.14 (cuối Preface), p.18" },
+      { en: "Chapter Opener Spread", cat: "Quy tắc biên #2", vi: "Trang ảnh lớn, số chương khổ lớn hoặc đề từ mở đầu dành riêng cho một chương (chữ văn xuôi bắt đầu ở trang sau). Mốc start_page tính từ chính trang mở chương này.", ref: "u10 (p.19 trước chữ ở p.20)" },
+      { en: "Part Divider (is_divider_only)", cat: "Quy tắc biên #3", vi: "Trang ngăn phân phần (Part I, Part II…) dài 1–2 trang không có bài dẫn dài. Ground Truth ghi nút riêng; chính sách Luka-Loop được phép hấp thụ vào chương liền sau.", ref: "u09 (p.17–18), u13 (p.93–94)" },
+      { en: "Shared Start Page (Run-in)", cat: "Quy tắc biên #4", vi: "Hai mục nối tiếp nhau trên cùng một trang PDF (hoặc trang ngang 2-up có 2 trang sách). Bộ chấm chấp nhận cắt tại p hoặc p+1 để không bị phạt oan.", ref: "u21 Colophon chung p.266 với Index" },
+      { en: "Subsections (> 60p threshold)", cat: "Quy tắc biên #5", vi: "Danh sách tiểu mục cấp 2 (4.1, 4.2, 4.3…) được gán nhãn cho mọi chương dài > 60 trang, dùng để chấm xem lát tự chẻ chương >100p có rơi trúng đầu tiểu mục thật không.", ref: "u14 Chapter 4 (116 trang)" },
+      { en: "Colophon", cat: "Đơn vị cấu trúc", vi: "Mục thông tin xuất bản/chế bản (font chữ, giấy, phần mềm dàn trang, ngày in) đặt ở cuối sách, thuộc backmatter.", ref: "u21 (p.266–267)" },
+      { en: "Mandatory Cut vs. Optional Merge Cut", cat: "Luật chấm", vi: "Ranh giới bắt buộc phải cắt (biên miền hoặc giữa 2 phần ≥ min_part_pages) vs. ranh giới được phép gộp (ít nhất 1 bên < min_part_pages trong cùng miền).", ref: "Bảng luật chấm ở Tab 2" },
+      { en: "Clean Subsplit vs. Bad Subsplit", cat: "Luật chấm", vi: "Lát chẻ chương >100p rơi đúng đầu tiểu mục thật (Clean) vs. cắt giữa trang văn bản dù trong cửa sổ vẫn có tiểu mục thật (Bad). Chỉ chấp nhận Midpoint khi chương không có tiểu mục.", ref: "u14 cắt trúng p.156 (Mục 4.3)" },
+      { en: "XRCE / ICDAR BSE Link-based Accuracy", cat: "Trục 2", vi: "Chuẩn học thuật đánh giá xem mỗi mục trong mục lục có trỏ đúng chính xác trang PDF đích thực tế (±0 trang) hay không.", ref: "Trục 2 — ResolveSplit" },
+      { en: "Silent High-Conf Error", cat: "Trục 2 (Sống còn)", vi: "Lỗi định vị sai trang nhưng công cụ vẫn tự tin gán confidence='high' và không hỏi người dùng kiểm tra lại. Chỉ số càng gần 0 càng tốt.", ref: "Trục 2 — Chỉ số ưu tiên nhất" }
+    ];
+
+    let anatomyFilter = 'all';
+    let selectedUnitId = null;
+
+    function esc(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function zoneLabel(z) {
+      if (z === 'frontmatter') return { text: 'Frontmatter · Đầu sách', cls: 'zone-fm-badge', bg: 'zone-fm-bg', color: 'var(--fm)' };
+      if (z === 'bodymatter') return { text: 'Bodymatter · Thân sách', cls: 'zone-bm-badge', bg: 'zone-bm-bg', color: 'var(--bm)' };
+      return { text: 'Backmatter · Cuối sách', cls: 'zone-bk-badge', bg: 'zone-bk-bg', color: 'var(--bk)' };
+    }
+
+    function pageLen(u) { return u.end_page - u.start_page + 1; }
+
+    function renderSpineBar() {
+      const bar = document.getElementById('spine-bar');
+      const total = MOCK_BOOK.total_pages;
+      bar.innerHTML = MOCK_BOOK.units.map(u => {
+        const effLen = u.shared_start_page ? Math.max(1, pageLen(u) - 0.5) : pageLen(u);
+        const pct = (effLen / total) * 100;
+        const z = zoneLabel(u.zone);
+        const opacity = u.semantic_type === 'part' ? '0.62' : (u.is_edge ? '0.96' : '0.82');
+        return `<button
+          class="spine-seg"
+          title="${esc(u.title)} (PDF p.${u.start_page}–${u.end_page}, ${pageLen(u)}p)"
+          onclick="openDetail('${u.id}')"
+          style="width:${pct}%; background:${z.color}; opacity:${opacity};"></button>`;
+      }).join('');
+    }
+
+    function setAnatomyFilter(f) {
+      anatomyFilter = f;
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filter === f);
+      });
+      renderAnatomy();
+    }
+
+    function renderAnatomy() {
+      const container = document.getElementById('anatomy-container');
+      const groups = [
+        { zone: 'frontmatter', title: 'PHÂN VÙNG 1 — FRONTMATTER (Phần đầu sách · Trang PDF 1–16)', desc: 'Chứa các trang thủ tục mở đầu, mục lục in, danh mục hình/bảng, lời tựa, lời nói đầu… Thường đánh số La Mã (i–xv). Kết thúc bằng ranh giới cứng tại trang 16.' },
+        { zone: 'bodymatter', title: 'PHÂN VÙNG 2 — BODYMATTER (Thân sách · Trang PDF 17–238)', desc: 'Nội dung chính của tác phẩm: các trang ngăn Phần (Part), Chương chính (Chapter), chương ngắn 3p, chương dài 116p kèm tiểu mục cấp 2, và Lời kết (Epilogue). Bắt đầu đánh số Ả Rập 1 (offset = +16).' },
+        { zone: 'backmatter', title: 'PHÂN VÙNG 3 — BACKMATTER (Phần cuối sách · Trang PDF 239–268)', desc: 'Tài liệu bổ trợ sau thân sách: Phụ lục, Bảng thuật ngữ, Tài liệu tham khảo, Chỉ mục, Colophon (chung trang 266), và Bìa sau.' }
+      ];
+
+      let html = '';
+      for (const g of groups) {
+        const items = MOCK_BOOK.units.filter(u => {
+          if (u.zone !== g.zone) return false;
+          if (anatomyFilter === 'all') return true;
+          if (anatomyFilter === 'edge') return u.is_edge;
+          return u.zone === anatomyFilter;
+        });
+        if (!items.length) continue;
+        const z = zoneLabel(g.zone);
+        html += `
+          <div>
+            <div class="zone-banner ${z.bg}">
+              <div>
+                <div class="z-title" style="color:${z.color}">${g.title}</div>
+                <div class="z-desc">${g.desc}</div>
+              </div>
+              <span class="badge ${z.cls}">${items.length} khung</span>
+            </div>
+            <div class="card-grid">${items.map(renderUnitCard).join('')}</div>
+          </div>
+        `;
+      }
+      container.innerHTML = html;
+    }
+
+    function renderUnitCard(u) {
+      const z = zoneLabel(u.zone);
+      const len = pageLen(u);
+      const sel = selectedUnitId === u.id ? 'selected' : '';
+      const printedTag = u.printed_page ? `tr.in ${u.printed_page}` : 'không đánh số';
+      const tocTag = u.in_printed_toc
+        ? `<span class="tag ok-badge">Có trong TOC in</span>`
+        : `<span class="tag muted-badge">Không có trong TOC</span>`;
+      const edgeTag = u.is_edge ? `<div class="tag edge-badge">${esc(u.edge_tag)}</div>` : '';
+      const subBox = u.subsections && u.subsections.length
+        ? `<div class="sub-box">
+            <div><strong>Tiểu mục cấp 2 đã gán (<code>subsections[]</code>):</strong></div>
+            ${u.subsections.map(s => `<div class="sub-row mono"><span>${esc(s.title)}</span><span>p.${s.start_page} (in ${s.printed_page})</span></div>`).join('')}
+          </div>`
+        : '';
+
+      return `
+        <article onclick="openDetail('${u.id}')" class="unit-card ${sel}">
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div class="unit-top">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span class="tag mono ${z.cls}">${u.semantic_type}</span>
+                <span class="mono" style="color:var(--muted)">${u.id}</span>
+              </div>
+              <span class="mono"><strong>PDF p.${u.start_page}${u.end_page !== u.start_page ? '–' + u.end_page : ''}</strong> <span style="color:var(--muted)">(${len}p · ${printedTag})</span></span>
+            </div>
+            ${edgeTag}
+            <div>
+              <div class="unit-en">${esc(u.en_term)}</div>
+              <div class="unit-vi" style="color:${z.color}">${esc(u.vi_name)}</div>
+            </div>
+            <div class="page-sketch mono">
+              ${u.sketch.map(line => `<div class="sketch-line" title="${esc(line)}">${esc(line)}</div>`).join('')}
+            </div>
+            ${subBox}
+            <p class="unit-desc">${esc(u.explain_vi)}</p>
+          </div>
+          <div class="unit-foot">
+            ${tocTag}
+            <span style="color:var(--primary); font-weight:600;">Xem JSON chuẩn →</span>
+          </div>
+        </article>
+      `;
+    }
+
+    function getPolicy() {
+      return {
+        min_part_pages: parseInt(document.getElementById('ctrl-min-pages').value, 10),
+        max_chapter_pages: parseInt(document.getElementById('ctrl-max-pages').value, 10),
+        absorb_part_divider: document.getElementById('ctrl-absorb-part').checked,
+        epilogue_role: document.getElementById('ctrl-epilogue').value
+      };
+    }
+
+    function resetPolicy() {
+      document.getElementById('ctrl-min-pages').value = 5;
+      document.getElementById('ctrl-max-pages').value = 100;
+      document.getElementById('ctrl-absorb-part').checked = true;
+      document.getElementById('ctrl-epilogue').value = 'bodymatter';
+      updatePolicy();
+    }
+
+    function slugify(s) {
+      return s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 28);
+    }
+
+    function computePolicyProjection(policy) {
+      const units = MOCK_BOOK.units.map(u => ({
+        ...u,
+        eff_role: u.semantic_type === 'epilogue' ? policy.epilogue_role : u.zone
+      }));
+
+      const fmUnits = units.filter(u => u.eff_role === 'frontmatter');
+      const bmUnits = units.filter(u => u.eff_role === 'bodymatter');
+      const bkUnits = units.filter(u => u.eff_role === 'backmatter');
+      const rawParts = [];
+
+      if (fmUnits.length) {
+        rawParts.push({
+          role: 'frontmatter',
+          title: 'Front Matter (Gồm Prelims, Brief/Detailed TOC, LOI/LOT, Foreword, Preface, Acknowledgments, Notation)',
+          start_page: fmUnits[0].start_page,
+          end_page: fmUnits[fmUnits.length - 1].end_page,
+          source_ids: fmUnits.map(x => x.id),
+          notes: ['Gộp trọn miền frontmatter theo chính sách 00_front_matter']
+        });
+      }
+
+      let pendingPart = null;
+      for (const u of bmUnits) {
+        if (u.semantic_type === 'part' && u.is_divider_only && policy.absorb_part_divider && pageLen(u) <= 2) {
+          pendingPart = u;
+          continue;
+        }
+        const s = pendingPart ? pendingPart.start_page : u.start_page;
+        const notes = [];
+        const srcIds = [];
+        if (pendingPart) {
+          srcIds.push(pendingPart.id);
+          notes.push(`Hấp thụ trang ngăn ${pendingPart.toc_label || pendingPart.title} (p.${pendingPart.start_page}–${pendingPart.end_page})`);
+          pendingPart = null;
+        }
+        srcIds.push(u.id);
+        rawParts.push({
+          role: 'bodymatter',
+          title: u.title,
+          start_page: s, end_page: u.end_page,
+          source_ids: srcIds,
+          subsections: u.subsections || [],
+          has_internal_subsections: u.has_internal_subsections || false,
+          notes,
+          absorbed_part: srcIds.length > 1
+        });
+      }
+
+      let cursorEnd = rawParts.length ? rawParts[rawParts.length - 1].end_page : 0;
+      for (const u of bkUnits) {
+        let s = u.start_page;
+        const notes = [];
+        if (u.shared_start_page && s <= cursorEnd) {
+          s = cursorEnd + 1;
+          notes.push(`Chung trang p.${u.start_page} với mục trước → chọn biên p.${s} để không trùng trang (bộ chấm chấp nhận cả p.${u.start_page} lẫn p.${s})`);
+        }
+        if (s > u.end_page) {
+          rawParts[rawParts.length - 1].source_ids.push(u.id);
+          rawParts[rawParts.length - 1].notes.push(`Chung trọn trang với mục trước (${u.title})`);
+          continue;
+        }
+        rawParts.push({
+          role: 'backmatter',
+          title: u.title,
+          start_page: s, end_page: u.end_page,
+          source_ids: [u.id],
+          notes
+        });
+        cursorEnd = u.end_page;
+      }
+
+      const subsplitParts = [];
+      for (const p of rawParts) {
+        const len = p.end_page - p.start_page + 1;
+        if (p.role !== 'frontmatter' && len > policy.max_chapter_pages) {
+          const k = Math.ceil(len / policy.max_chapter_pages);
+          const validSubs = (p.subsections || []).map(s => s.start_page).filter(sp => sp > p.start_page && sp <= p.end_page);
+          const cuts = [p.start_page];
+          const cutReasons = ['chapter_start'];
+          let cur = p.start_page;
+          for (let i = 1; i < k; i++) {
+            const remParts = k - i + 1;
+            const ideal = cur + Math.round((p.end_page - cur + 1) / remParts);
+            const minA = Math.max(cur + 1, p.end_page - (k - i) * policy.max_chapter_pages + 1);
+            const maxA = Math.min(p.end_page - (k - i) + 1, cur + policy.max_chapter_pages);
+            const cands = validSubs.filter(sp => sp >= minA && sp <= maxA);
+            if (cands.length) {
+              cands.sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal));
+              cuts.push(cands[0]);
+              const subObj = p.subsections.find(s => s.start_page === cands[0]);
+              cutReasons.push(`Clean Subsplit trúng "${subObj.title}" (p.${cands[0]})`);
+              cur = cands[0];
+            } else {
+              const mid = Math.max(minA, Math.min(maxA, ideal));
+              cuts.push(mid);
+              cutReasons.push(`Midpoint bắt buộc tại p.${mid} (không có tiểu mục trong cửa sổ [${minA}..${maxA}])`);
+              cur = mid;
+            }
+          }
+          for (let i = 0; i < cuts.length; i++) {
+            const sp = cuts[i];
+            const ep = i + 1 < cuts.length ? cuts[i + 1] - 1 : p.end_page;
+            subsplitParts.push({
+              role: p.role,
+              title: `${p.title} (Part ${i + 1}/${cuts.length})`,
+              start_page: sp, end_page: ep,
+              source_ids: [...p.source_ids],
+              subsplit_badge: i === 0 ? `Tự chẻ chương ${len}p > ${policy.max_chapter_pages}p` : cutReasons[i],
+              is_clean_subsplit: i > 0 && cutReasons[i].startsWith('Clean'),
+              notes: i === 0 ? [...p.notes, `Chương dài ${len}p > ${policy.max_chapter_pages}p → tự chẻ thành ${cuts.length} phần`] : [cutReasons[i]]
+            });
+          }
+        } else {
+          subsplitParts.push(p);
+        }
+      }
+
+      const merged = subsplitParts.map(p => ({ ...p, merged_titles: [] }));
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (let i = 0; i < merged.length; i++) {
+          const cur = merged[i];
+          const len = cur.end_page - cur.start_page + 1;
+          if (cur.role === 'frontmatter' || len >= policy.min_part_pages) continue;
+          const prev = i > 0 && merged[i - 1].role === cur.role ? merged[i - 1] : null;
+          const next = i + 1 < merged.length && merged[i + 1].role === cur.role ? merged[i + 1] : null;
+          const prevLen = prev ? (prev.end_page - prev.start_page + 1) : 9999;
+          const nextLen = next ? (next.end_page - next.start_page + 1) : 9999;
+
+          if (prev && !cur.absorbed_part && (prevLen + len) <= policy.max_chapter_pages) {
+            prev.end_page = cur.end_page;
+            prev.source_ids = [...new Set([...prev.source_ids, ...cur.source_ids])];
+            prev.merged_titles.push(cur.title);
+            prev.notes.push(`Gộp lùi phần ngắn "${cur.title}" (${len}p < ${policy.min_part_pages}p) cùng miền ${cur.role}`);
+            merged.splice(i, 1);
+            changed = true;
+            break;
+          } else if (next && (nextLen + len) <= policy.max_chapter_pages) {
+            next.start_page = cur.start_page;
+            next.source_ids = [...new Set([...cur.source_ids, ...next.source_ids])];
+            next.merged_titles.unshift(cur.title);
+            next.notes.push(`Gộp tiến phần ngắn "${cur.title}" (${len}p < ${policy.min_part_pages}p) cùng miền ${cur.role}`);
+            merged.splice(i, 1);
+            changed = true;
+            break;
+          }
+        }
+      }
+
+      let idx = 1;
+      const finalParts = merged.map(p => {
+        const prefix = p.role === 'frontmatter' ? '00_front_matter' : String(idx++).padStart(2, '0') + '_' + slugify(p.title);
+        const pages = p.end_page - p.start_page + 1;
+        return {
+          ...p,
+          pages,
+          filename: `${prefix}_p${String(p.start_page).padStart(3, '0')}-${String(p.end_page).padStart(3, '0')}.pdf`
+        };
+      });
+
+      const boundaryRules = [
+        {
+          page: 'p.17',
+          desc: 'Frontmatter (u08 Notation, p.16) → Bodymatter (u09 Part I, p.17)',
+          kind: 'mandatory',
+          kind_label: 'RANH GIỚI CỨNG (Zone Boundary)',
+          explain: 'Biên chuyển từ Frontmatter sang Bodymatter. Bắt buộc cắt đúng p.17; lệch sang p.16 hay p.19 đều bị trừ điểm Zone Exact.'
+        },
+        {
+          page: policy.absorb_part_divider ? 'p.17 hoặc p.19' : 'p.19',
+          desc: 'u09 Part I Divider (p.17–18, 2p) → u10 Chapter 1 (p.19)',
+          kind: policy.absorb_part_divider ? 'absorbable' : 'mandatory',
+          kind_label: policy.absorb_part_divider ? 'HẤP THỤ PART (Part Absorbed)' : 'BẮT BUỘC TÁCH (Tắt hấp thụ)',
+          explain: policy.absorb_part_divider
+            ? 'Ground Truth đánh dấu u09 is_divider_only=true (2p ≤ 2p) → bộ chấm chấp nhận Chapter 1 bắt đầu tại p.17 (hấp thụ Part I) hoặc p.19.'
+            : 'Khi tắt hấp thụ trang ngăn, Part I phải tách riêng ở p.17–18 và Chapter 1 bắt đầu ở p.19.'
+        },
+        {
+          page: 'p.53',
+          desc: 'u10 Chapter 1 (34p) → u11 Chapter 2 (3p)',
+          kind: 3 < policy.min_part_pages ? 'optional' : 'mandatory',
+          kind_label: 3 < policy.min_part_pages ? `ĐƯỢC PHÉP GỘP (< ${policy.min_part_pages}p)` : `BẮT BUỘC CẮT (≥ ${policy.min_part_pages}p)`,
+          explain: 3 < policy.min_part_pages
+            ? `u11 dài 3 trang < min_part_pages (${policy.min_part_pages}p) và cùng miền bodymatter → Luka-Loop gộp vào u10 được chấm PASS 100%, không cần sửa Ground Truth.`
+            : `Với min_part_pages = ${policy.min_part_pages}p, u11 (3p) đủ điều kiện đứng riêng → bắt buộc cắt tại p.53.`
+        },
+        {
+          page: 'p.56',
+          desc: 'u11 Chapter 2 (p.53–55) → u12 Chapter 3 (37p)',
+          kind: 'mandatory',
+          kind_label: 'BẮT BUỘC CẮT (Mandatory Cut)',
+          explain: 'Chương 3 dài 37 trang ≥ ngưỡng tối thiểu và là chương chính độc lập → bắt buộc cắt đúng p.56.'
+        },
+        {
+          page: 'p.156 (hoặc 128, 184)',
+          desc: 'Bên trong u14 Chapter 4 (116p) — Tiểu mục 4.2 / 4.3 / 4.4',
+          kind: 116 > policy.max_chapter_pages ? 'subsplit' : 'no_cut',
+          kind_label: 116 > policy.max_chapter_pages ? `CHẺ SẠCH TẠI SUBSECTION (> ${policy.max_chapter_pages}p)` : `KHÔNG CẦN CHẺ (≤ ${policy.max_chapter_pages}p)`,
+          explain: 116 > policy.max_chapter_pages
+            ? `u14 dài 116p > ${policy.max_chapter_pages}p và có subsections[] thật {128, 156, 184}. Cắt đúng vào các mốc này = Clean Subsplit; cắt giữa câu ở trang khác = Bad Subsplit.`
+            : `Với ngưỡng ${policy.max_chapter_pages}p, Chương 4 (116p) không vượt trần nên giữ nguyên 1 tệp p.95–210.`
+        },
+        {
+          page: policy.epilogue_role === 'bodymatter' ? 'p.239' : 'p.235',
+          desc: policy.epilogue_role === 'bodymatter'
+            ? 'u16 Epilogue (bodymatter, p.235–238) → u17 Appendix A (backmatter, p.239)'
+            : 'u15 Chapter 5 (bodymatter, p.211–234) → u16 Epilogue (backmatter, p.235)',
+          kind: 'mandatory',
+          kind_label: 'RANH GIỚI CỨNG (Zone Boundary)',
+          explain: `Do bảng ánh xạ đang xếp Epilogue vào '${policy.epilogue_role}', ranh giới cứng Bodymatter → Backmatter tự động dịch sang ${policy.epilogue_role === 'bodymatter' ? 'p.239' : 'p.235'} mà Ground Truth không hề thay đổi!`
+        },
+        {
+          page: 'p.249',
+          desc: 'u17 Appendix A (10p) → u18 Glossary (3p, cùng backmatter)',
+          kind: 3 < policy.min_part_pages ? 'optional' : 'mandatory',
+          kind_label: 3 < policy.min_part_pages ? `ĐƯỢC PHÉP GỘP CÙNG BACKMATTER (< ${policy.min_part_pages}p)` : `BẮT BUỘC CẮT (≥ ${policy.min_part_pages}p)`,
+          explain: 3 < policy.min_part_pages
+            ? `Glossary chỉ dài 3p < ${policy.min_part_pages}p → được phép gộp với Appendix A (cùng miền backmatter), nhưng tuyệt đối cấm gộp ngược lên bodymatter.`
+            : `Glossary (3p ≥ ${policy.min_part_pages}p) đứng riêng thành 1 tệp backmatter tại p.249.`
+        },
+        {
+          page: 'p.266 hoặc p.267',
+          desc: 'u20 Index (p.260–266) → u21 Colophon (shared_start_page=true tại p.266)',
+          kind: 'shared',
+          kind_label: 'CHUNG TRANG (Chấp nhận {266, 267} hoặc gộp nếu < N)',
+          explain: 'Ground Truth gắn shared_start_page=true. Vì PDF chỉ cắt theo trang nguyên, bộ chấm chấp nhận cắt tại p.266 hoặc p.267 (hoặc gộp cùng Index khi Colophon ngắn hơn min_part_pages).'
+        }
+      ];
+
+      return { finalParts, boundaryRules };
+    }
+
+    function updatePolicy() {
+      const policy = getPolicy();
+      document.getElementById('val-min-pages').textContent = policy.min_part_pages + ' trang';
+      document.getElementById('val-max-pages').textContent = policy.max_chapter_pages + ' trang';
+      document.getElementById('val-absorb-part').textContent = policy.absorb_part_divider
+        ? 'Đang BẬT (gộp vào chương liền sau)'
+        : 'Đang TẮT (tách riêng trang ngăn Part)';
+
+      const { finalParts, boundaryRules } = computePolicyProjection(policy);
+      const totalCovered = finalParts.reduce((a, b) => a + b.pages, 0);
+      const subsplitCount = finalParts.filter(p => p.subsplit_badge).length;
+      const mergedCount = finalParts.reduce((a, p) => a + p.merged_titles.length, 0);
+
+      document.getElementById('proj-count-badge').textContent = `${finalParts.length} tệp PDF đầu ra`;
+
+      document.getElementById('proj-kpis').innerHTML = `
+        <div class="kpi-box"><div class="kpi-label">Đơn vị Ground Truth</div><div class="kpi-val mono">22 <span style="font-size:12px; font-weight:400; color:var(--muted)">(bất biến)</span></div></div>
+        <div class="kpi-box"><div class="kpi-label">Tệp PDF Luka-Loop cắt ra</div><div class="kpi-val mono" style="color:var(--primary)">${finalParts.length} tệp</div></div>
+        <div class="kpi-box"><div class="kpi-label">Bảo toàn số trang</div><div class="kpi-val mono" style="color:var(--ok)">${totalCovered} / 268 (100%)</div></div>
+        <div class="kpi-box"><div class="kpi-label">Phần ngắn đã gộp cùng miền</div><div class="kpi-val mono">${mergedCount} mục</div></div>
+        <div class="kpi-box"><div class="kpi-label">Phần chẻ từ chương &gt; ${policy.max_chapter_pages}p</div><div class="kpi-val mono">${subsplitCount > 0 ? subsplitCount + ' mảnh (Clean)' : '0 mảnh'}</div></div>
+      `;
+
+      document.getElementById('gt-column').innerHTML = MOCK_BOOK.units.map(u => {
+        const z = zoneLabel(u.zone);
+        return `
+          <div onclick="openDetail('${u.id}')" class="gt-row">
+            <div class="gt-row-left">
+              <span class="tag mono ${z.cls}">${u.semantic_type}</span>
+              <span class="gt-title">${esc(u.title)}</span>
+              ${u.shared_start_page ? '<span class="tag edge-badge">shared p.266</span>' : ''}
+              ${u.is_divider_only ? '<span class="tag edge-badge">divider</span>' : ''}
+            </div>
+            <span class="mono" style="color:var(--muted); white-space:nowrap;">p.${u.start_page}–${u.end_page} (${pageLen(u)}p)</span>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('proj-column').innerHTML = finalParts.map(p => {
+        const z = zoneLabel(p.role);
+        return `
+          <div class="proj-item ${z.bg}">
+            <div class="proj-top">
+              <span class="mono proj-fname" style="color:${z.color}">${esc(p.filename)}</span>
+              <span class="tag mono ${z.cls}">p.${p.start_page}–${p.end_page} (${p.pages}p)</span>
+            </div>
+            <div><strong>${esc(p.title)}</strong>${p.merged_titles.length ? ` <span style="color:var(--muted)">(+ ${esc(p.merged_titles.join(', '))})</span>` : ''}</div>
+            <div class="badge-row">
+              <span style="color:var(--muted)">Nguồn GT:</span>
+              ${p.source_ids.map(id => `<button onclick="openDetail('${id}')" class="src-btn mono">${id}</button>`).join('')}
+              ${p.is_clean_subsplit ? '<span class="tag ok-badge">Clean Subsplit</span>' : ''}
+            </div>
+            ${p.notes.length ? `<ul class="proj-notes">${p.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('boundary-table').innerHTML = boundaryRules.map(r => {
+        const cls = r.kind === 'mandatory' ? 'zone-bm-badge'
+          : (r.kind === 'optional' || r.kind === 'absorbable' || r.kind === 'shared') ? 'edge-badge'
+          : (r.kind === 'subsplit') ? 'ok-badge' : 'muted-badge';
+        return `
+          <tr>
+            <td class="mono" style="font-weight:700; white-space:nowrap;">${esc(r.page)}</td>
+            <td style="font-weight:600;">${esc(r.desc)}</td>
+            <td style="white-space:nowrap;"><span class="badge ${cls}">${esc(r.kind_label)}</span></td>
+            <td style="color:var(--muted);">${esc(r.explain)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderGlossary() {
+      const q = (document.getElementById('glossary-search').value || '').trim().toLowerCase();
+      const filtered = GLOSSARY_ITEMS.filter(it =>
+        !q || it.en.toLowerCase().includes(q) || it.vi.toLowerCase().includes(q) || it.cat.toLowerCase().includes(q)
+      );
+      document.getElementById('glossary-grid').innerHTML = filtered.map(it => `
+        <div class="gloss-item">
+          <div class="gloss-top">
+            <span class="gloss-en">${esc(it.en)}</span>
+            <span class="badge muted-badge">${esc(it.cat)}</span>
+          </div>
+          <div style="color:var(--muted); line-height:1.55;">${esc(it.vi)}</div>
+          <div class="gloss-ref mono">Ví dụ trong sách 268p: <strong style="color:var(--primary)">${esc(it.ref)}</strong></div>
+        </div>
+      `).join('') || `<div style="color:var(--muted); padding:16px; text-align:center;">Không tìm thấy khái niệm phù hợp.</div>`;
+    }
+
+    function openDetail(id) {
+      const u = MOCK_BOOK.units.find(x => x.id === id);
+      if (!u) return;
+      selectedUnitId = id;
+      const z = zoneLabel(u.zone);
+      const panel = document.getElementById('detail-panel');
+      panel.classList.remove('hidden');
+
+      document.getElementById('detail-header').innerHTML = `
+        <div class="badge-row" style="margin-bottom:6px;">
+          <span class="badge ${z.cls}">${z.text}</span>
+          <span class="mono" style="font-weight:700;">${u.id} · ${u.semantic_type}</span>
+          <span class="mono" style="color:var(--muted);">PDF p.${u.start_page}–${u.end_page} (${pageLen(u)} trang)</span>
+        </div>
+        <div style="font-size:16px; font-weight:700;">${esc(u.en_term)}</div>
+        <div style="font-size:12.5px; font-weight:600; color:${z.color}; margin-top:2px;">${esc(u.vi_name)}</div>
+      `;
+
+      const gtJson = {
+        id: u.id,
+        zone: u.zone,
+        semantic_type: u.semantic_type,
+        level: u.level,
+        ...(u.parent_id ? { parent_id: u.parent_id } : {}),
+        title: u.title,
+        ...(u.toc_label ? { toc_label: u.toc_label, toc_title: u.toc_title } : {}),
+        start_page: u.start_page,
+        end_page: u.end_page,
+        ...(u.is_divider_only ? { is_divider_only: true } : {}),
+        printed_page: u.printed_page,
+        shared_start_page: u.shared_start_page,
+        in_printed_toc: u.in_printed_toc,
+        verified_by_eye: true,
+        ...(u.subsections ? { has_internal_subsections: u.has_internal_subsections, subsections: u.subsections } : {})
+      };
+
+      document.getElementById('detail-body').innerHTML = `
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <strong>Khung trang mô phỏng &amp; Giải thích tiếng Việt:</strong>
+          <div class="page-sketch mono">${u.sketch.map(l => `<div>${esc(l)}</div>`).join('')}</div>
+          <p class="unit-desc" style="font-size:12.5px;">${esc(u.explain_vi)}</p>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <strong>Đoạn JSON tương ứng trong Ground Truth (<code>truth/*.json</code>):</strong>
+          <pre class="json-pre mono">${esc(JSON.stringify(gtJson, null, 2))}</pre>
+        </div>
+      `;
+
+      renderAnatomy();
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function closeDetail() {
+      selectedUnitId = null;
+      document.getElementById('detail-panel').classList.add('hidden');
+      renderAnatomy();
+    }
+
+    function switchTab(tab) {
+      ['anatomy', 'projection', 'glossary'].forEach(t => {
+        document.getElementById('panel-' + t).classList.toggle('hidden', t !== tab);
+        document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+      });
+    }
+
+    renderSpineBar();
+    renderAnatomy();
+    updatePolicy();
+    renderGlossary();
+  </script>
+</body>
+</html>

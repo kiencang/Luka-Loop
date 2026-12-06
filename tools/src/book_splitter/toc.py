@@ -44,9 +44,11 @@ from .constants import (
     _avg_entry_page_gap,
     _clean_bookmark_title,
     _display_bbox,
+    _entry_full_title,
     _entry_numeric_page,
     _normalize_pua_digits,
     _normalize_text,
+    _page_get_text_dict,
     _page_rotation_matrix,
     _parse_bare_roman_part,
 )
@@ -71,26 +73,26 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
     non_fb_lvl1 = [
         e
         for e in lvl1
-        if not _FRONT_MATTER_RE.match((e.get("title") or "").strip())
-        and not _BACK_MATTER_RE.match((e.get("title") or "").strip())
+        if not _FRONT_MATTER_RE.match(_entry_full_title(e))
+        and not _BACK_MATTER_RE.match(_entry_full_title(e))
     ]
 
     # Case 1: Explicit Part / Book / Section wrappers (e.g. "Part I", "Phần 1"),
     # or <=2 non-front/back top-level wrappers whose level-2 children have chapter-sized spans (>= 8p avg).
     # For "Section N" top-level wrappers (like FJC Benchbook's Section 1..7 wrapping 2-4p 1.01 checklists),
     # require chapter-sized avg_lvl2 >= 8.0 AND non-decimal child titles before promoting.
-    part_like = sum(1 for e in lvl1 if _PART_LABEL_RE.match((e.get("title") or "").strip()))
-    section_like = sum(1 for e in lvl1 if _SECTION_LABEL_RE.match((e.get("title") or "").strip()))
+    part_like = sum(1 for e in lvl1 if _PART_LABEL_RE.match(_entry_full_title(e)))
+    section_like = sum(1 for e in lvl1 if _SECTION_LABEL_RE.match(_entry_full_title(e)))
     if (
-        len(non_fb_lvl1) <= 12
-        and len(lvl1) <= 25
+        len(non_fb_lvl1) <= 15
+        and len(lvl1) <= 30
         and len(lvl2) >= max(4, part_like * 2)
         and part_like >= max(2, len(non_fb_lvl1) // 2)
     ):
         if section_like > 0 and (part_like - section_like) == 0:
             avg_sec_lvl2 = _avg_entry_page_gap(lvl2)
             dec_sub_cnt = sum(
-                1 for e in lvl2 if re.match(r"^\d+\.\d+\b", (e.get("title") or "").strip())
+                1 for e in lvl2 if re.match(r"^\d+\.\d+\b", _entry_full_title(e))
             )
             if avg_sec_lvl2 is not None and avg_sec_lvl2 >= 8.0 and dec_sub_cnt < max(2, len(lvl2) // 2):
                 return min_lvl + 1
@@ -100,22 +102,31 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
         avg_lvl2 = _avg_entry_page_gap(lvl2)
         if avg_lvl2 is not None and avg_lvl2 >= 8.0:
             return min_lvl + 1
-    if len(non_fb_lvl1) == 1 and len(lvl2) >= 4:
-        # Single non-front/back container (e.g. World Bank L1="Overview" wrapping numbered L2 chapters 1, 2, 3)
+    if 1 <= len(non_fb_lvl1) <= 2 and len(lvl2) >= 4:
+        # 1-2 non-front/back containers (e.g. World Bank L1="Overview", WEF L1="Part I", IPCC L1="Sections")
+        # wrapping numbered L2 chapters/sections.
         numbered_l2 = sum(
-            1 for e in lvl2 if re.match(r"^(?:(?:chapter|ch\.?)\s+)?\d+(?:[.:]|\s+)\S", (e.get("title") or "").strip(), re.IGNORECASE)
+            1
+            for e in lvl2
+            if re.match(
+                r"^(?:(?:chapter|ch\.?|section|sec\.?)\s+)?\d+(?:[.:]\s*|\s+)\S",
+                _entry_full_title(e),
+                re.IGNORECASE,
+            )
+            and not re.match(r"^\d+\.\d+\b", _entry_full_title(e))
         )
         avg_lvl2 = _avg_entry_page_gap(lvl2)
-        if numbered_l2 >= 2 and avg_lvl2 is not None and avg_lvl2 >= 8.0:
+        min_num_req = 2 if len(non_fb_lvl1) == 1 else 3
+        if numbered_l2 >= min_num_req and avg_lvl2 is not None and avg_lvl2 >= 8.0:
             return min_lvl + 1
 
     # Case 2: Strict 3-condition structural check for LaTeX-style bare Roman Parts ("I ...", "II ...")
     #   (a) >= 2 entries in lvl1 form an ordered Roman sequence starting at I (1 -> 2 -> ...)
-    #   (b) compact body top level (<= 8 non-front/back, <= 25 total incl. front/back) and >= 2x lvl2 chapters
-    #   (c) average page span per lvl2 chapter under those Roman Parts >= 8.0 pages
+    #   (b) compact body top level (<= 15 non-front/back, <= 30 total incl. front/back) and >= 2x lvl2 chapters
+    #   (c) average page span per lvl2 chapter under those Roman Parts >= 8.0p (or >= 5.0p if >= 70% integer chapters)
     roman_vals: list[int] = []
     for e in lvl1:
-        rv = _parse_bare_roman_part(str(e.get("title") or ""))
+        rv = _parse_bare_roman_part(_entry_full_title(e))
         if rv is not None:
             roman_vals.append(rv)
     expected_rom = 1
@@ -126,8 +137,8 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
 
     if (
         roman_seq_len >= 2
-        and len(non_fb_lvl1) <= 8
-        and len(lvl1) <= 25
+        and len(non_fb_lvl1) <= 15
+        and len(lvl1) <= 30
         and roman_seq_len >= max(2, len(non_fb_lvl1) // 2)
     ):
         roman_lvl2: list[dict[str, Any]] = []
@@ -135,13 +146,84 @@ def _choose_primary_level(entries: list[dict[str, Any]], total_pages: int = 0) -
         for e in entries:
             lvl = int(e.get("level", 1))
             if lvl == min_lvl:
-                in_roman_part = _parse_bare_roman_part(str(e.get("title") or "")) is not None
+                in_roman_part = _parse_bare_roman_part(_entry_full_title(e)) is not None
             elif lvl == min_lvl + 1 and in_roman_part:
                 roman_lvl2.append(e)
         if len(roman_lvl2) >= max(4, roman_seq_len * 2):
             avg_rom = _avg_entry_page_gap(roman_lvl2)
-            if avg_rom is not None and avg_rom >= 8.0:
+            int_ch_cnt = sum(
+                1
+                for e in roman_lvl2
+                if re.match(r"^(?:(?:chapter|ch\.?)\s+)?\d+(?:[.:]\s*|\s+)\S", _entry_full_title(e), re.IGNORECASE)
+                and not re.match(r"^\d+\.\d+\b", _entry_full_title(e))
+            )
+            min_avg_rom = 5.0 if (int_ch_cnt / float(len(roman_lvl2))) >= 0.70 else 8.0
+            if avg_rom is not None and avg_rom >= min_avg_rom:
                 return min_lvl + 1
+
+    # Case 3: Unlabeled 2-page Part dividers (recto Part title page + blank verso before first L2 child,
+    # e.g. bookmarks stripped "Part I" prefix). Require `gap == 2` on >=60% of body L1 nodes (distinguishing
+    # true Part dividers from chapters whose 1-page intro precedes Section 1.1 with `gap == 1`).
+    body_l1_groups: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    cur_p_node: dict[str, Any] | None = None
+    cur_children: list[dict[str, Any]] = []
+    for e in entries:
+        lvl = int(e.get("level", 1))
+        if lvl == min_lvl:
+            if cur_p_node is not None:
+                body_l1_groups.append((cur_p_node, cur_children))
+            cur_p_node = e
+            cur_children = []
+        elif lvl == min_lvl + 1 and cur_p_node is not None:
+            cur_children.append(e)
+    if cur_p_node is not None:
+        body_l1_groups.append((cur_p_node, cur_children))
+
+    unlabeled_dividers = 0
+    gap2_dividers = 0
+    explicit_ch_l1 = 0
+    body_with_children = 0
+    unlabeled_l2: list[dict[str, Any]] = []
+    for p_node, chs in body_l1_groups:
+        pt = _entry_full_title(p_node)
+        if _FRONT_MATTER_RE.match(pt) or _BACK_MATTER_RE.match(pt):
+            continue
+        if not chs:
+            continue
+        body_with_children += 1
+        if re.match(r"^(?:chapter|ch\.|chương|chuong)\s+", pt, re.IGNORECASE):
+            explicit_ch_l1 += 1
+        p_pg = _entry_numeric_page(p_node)
+        c0_pg = _entry_numeric_page(chs[0])
+        looks_ch = bool(
+            _EXPLICIT_CHAPTER_OR_PART_RE.match(pt)
+            or re.match(r"^\d+(?:\.|:)?\s+", pt)
+            or re.match(r"^introduction\b", pt, re.IGNORECASE)
+        )
+        if (
+            not looks_ch
+            and len(chs) >= 2
+            and p_pg is not None
+            and c0_pg is not None
+            and 1 <= (c0_pg - p_pg) <= 2
+        ):
+            unlabeled_dividers += 1
+            if (c0_pg - p_pg) == 2:
+                gap2_dividers += 1
+            unlabeled_l2.extend(chs)
+
+    if (
+        explicit_ch_l1 < 2
+        and unlabeled_dividers >= 3
+        and body_with_children > 0
+        and (unlabeled_dividers / float(body_with_children)) >= 0.75
+        and (gap2_dividers / float(body_with_children)) >= 0.60
+        and len(unlabeled_l2) >= unlabeled_dividers * 2
+    ):
+        dec_l2 = sum(1 for e in unlabeled_l2 if re.match(r"^\d+\.\d+\b", _entry_full_title(e)))
+        avg_u2 = _avg_entry_page_gap(unlabeled_l2)
+        if (dec_l2 / float(len(unlabeled_l2))) < 0.30 and avg_u2 is not None and avg_u2 >= 8.0:
+            return min_lvl + 1
 
     return min_lvl
 
@@ -185,7 +267,7 @@ def _extract_primary_and_subs(
     primaries: list[dict[str, Any]] = []
     subs: list[dict[str, Any]] = []
 
-    parent_titles = [str(e.get("title") or "").strip() for e in entries if int(e.get("level", 1)) == parent_lvl]
+    parent_titles = [_entry_full_title(e) for e in entries if int(e.get("level", 1)) == parent_lvl]
     is_single_root_wrapper = len(parent_titles) == 1
     has_labeled_parts = any(
         _PART_LABEL_RE.match(t) or (_parse_bare_roman_part(t) is not None) for t in parent_titles
@@ -224,7 +306,7 @@ def _extract_primary_and_subs(
 
         direct = [d for d in desc if int(d.get("level", 1)) == primary_lvl]
         grand = [d for d in desc if int(d.get("level", 1)) == primary_lvl + 1]
-        p_title = str(parent.get("title") or "").strip()
+        p_title = _entry_full_title(parent)
         is_fb = bool(_FRONT_MATTER_RE.match(p_title) or _BACK_MATTER_RE.match(p_title))
         is_labeled_part = bool(_PART_LABEL_RE.match(p_title) or (_parse_bare_roman_part(p_title) is not None))
 
@@ -236,7 +318,7 @@ def _extract_primary_and_subs(
             unwrap_parent = bool(direct and is_labeled_part and not is_fb)
         else:
             decimal_sub_cnt = sum(
-                1 for d in direct if re.match(r"^\d+\.\d+\b", str(d.get("title") or "").strip())
+                1 for d in direct if re.match(r"^\d+\.\d+\b", _entry_full_title(d))
             )
             looks_like_chapter = bool(
                 _EXPLICIT_CHAPTER_OR_PART_RE.match(p_title)
@@ -383,7 +465,7 @@ def _extract_page_heading_lines(page: Any) -> tuple[int, list[tuple[float, int, 
     """Extract cached non-header/footer normalized lines `(y0_norm, char_len, norm, token_set)` plus total text chars."""
     h_pg = max(1.0, float(page.rect.height))
     rot_mat = _page_rotation_matrix(page)
-    raw = page.get_text("dict")
+    raw = _page_get_text_dict(page)
     lines_out: list[tuple[float, int, str, frozenset[str]]] = []
     total_chars = 0
     for blk in raw.get("blocks", []):
@@ -924,7 +1006,7 @@ def _extract_visual_rows(page: Any) -> list[dict[str, Any]]:
     page_h = max(1.0, float(rect.height))
     page_w = max(1.0, float(rect.width))
     rot_mat = _page_rotation_matrix(page)
-    raw = page.get_text("dict")
+    raw = _page_get_text_dict(page)
     frags: list[dict[str, Any]] = []
     for block in raw.get("blocks", []):
         if block.get("type") != 0:
@@ -1471,16 +1553,16 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
                 and c_open < (last_max_int - 25)
                 and (sum(1 for x in c_ints[:5] if x < (last_max_int - 25)) / float(len(c_ints[:5]))) >= 0.60
                 and not continues_past_max
-                and not c_head
             ):
                 break
             continues_nums = bool(
-                last_max_int is not None
+                c_lines >= 1
+                and last_max_int is not None
                 and c_open is not None
                 and (last_max_int - 2) <= c_open <= (last_max_int + 250)
-                and c_sc >= 1.8
+                and c_sc >= 0.45
             )
-            if c_sc >= 3.5 or (c_lines >= 4 and c_sc >= 2.5) or continues_nums:
+            if (c_lines >= 1 and (c_sc >= 3.5 or (c_lines >= 4 and c_sc >= 2.5))) or continues_nums:
                 if gaps == 1:
                     run.append(cur - 1)
                     gaps = 0
@@ -1492,7 +1574,7 @@ def _detect_printed_toc_pages(doc: Any) -> list[int]:
                 run_max_sc = max(run_max_sc, c_sc)
                 if c_ints:
                     last_max_int = max(c_ints)
-            elif gaps == 0 and cur + 1 <= limit and by_page[cur + 1][1] >= 4.0:
+            elif gaps == 0 and cur + 1 <= limit and by_page[cur + 1][1] >= 4.0 and by_page[cur + 1][2] >= 2:
                 gaps = 1
             else:
                 break
@@ -1538,6 +1620,18 @@ def _detect_garbled_toc_adjacent_pages(doc: Any, toc_pages: list[int]) -> list[i
         bad = sum(1 for ch in non_ws if (ord(ch) < 0x20) or ch == "\ufffd")
         if (bad / float(len(non_ws))) >= 0.30:
             garbled.append(p)
+    # Also flag an image-only / nearly-empty page immediately BEFORE a TOC run whose first page starts mid-book
+    # (e.g. printed page >= 50 on p.first_p, meaning page first_p-1 is likely an un-OCR'd raster TOC page).
+    if first_p > 1 and (first_p - 1) not in garbled:
+        _, _, _, first_ints = _score_toc_page_visual(doc[first_p - 1])
+        if first_ints and min(first_ints[:3]) >= 50:
+            prev_pg = doc[first_p - 2]
+            prev_raw = prev_pg.get_text("text") or ""
+            prev_alpha = len(re.findall(r"[A-Za-zÀ-ỹ]", prev_raw))
+            get_imgs = getattr(prev_pg, "get_images", None)
+            has_img = bool(callable(get_imgs) and (get_imgs() or []))
+            if prev_alpha < 15 and has_img:
+                garbled.insert(0, first_p - 1)
     return garbled
 
 

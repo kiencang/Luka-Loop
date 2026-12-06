@@ -2471,6 +2471,375 @@ class TestBookSplitter(unittest.TestCase):
         self.assertIn("[pdf p.42]", blks4[0]["text"])
         doc4.close()
 
+    def test_split_label_part_promotion_and_unlabeled_gap2_part_dividers_with_guards(self) -> None:
+        # 1. Split label+title ("Part I" in label, topic in title) promotes L1 -> L2 via _entry_full_title
+        split_part_entries = [
+            {"level": 1, "label": "", "title": "Preface", "printed_page": "v"},
+            {"level": 1, "label": "Part I", "title": "Foundations", "printed_page": "1"},
+            {"level": 2, "label": "Chapter 1", "title": "Core Definitions", "printed_page": "3"},
+            {"level": 2, "label": "Chapter 2", "title": "Formal Models", "printed_page": "25"},
+            {"level": 1, "label": "Part II", "title": "Applications", "printed_page": "55"},
+            {"level": 2, "label": "Chapter 3", "title": "Systems Design", "printed_page": "57"},
+            {"level": 2, "label": "Chapter 4", "title": "Case Studies", "printed_page": "85"},
+            {"level": 1, "label": "", "title": "Bibliography", "printed_page": "120"},
+        ]
+        self.assertEqual(bs.toc._choose_primary_level(split_part_entries, total_pages=140), 2)
+        prims, _ = bs.toc._extract_primary_and_subs(split_part_entries, 2)
+        div_titles = [e["title"] for e in prims if e.get("is_part_divider")]
+        self.assertEqual(div_titles, ["Foundations", "Applications"])
+
+        # 2. 1-2 body containers with colon/dot-spaced numbered L2 chapters ("Section 1: ...", "Chapter 1. ...")
+        colon_container = [
+            {"level": 1, "label": "", "title": "Foreword", "printed_page": "iii"},
+            {"level": 1, "label": "", "title": "Synthesis Overview", "printed_page": "1"},
+            {"level": 1, "label": "", "title": "Main Sections", "printed_page": "35"},
+            {"level": 2, "label": "", "title": "Section 1: Introduction", "printed_page": "37"},
+            {"level": 2, "label": "", "title": "Section 2: Current Trends", "printed_page": "55"},
+            {"level": 2, "label": "", "title": "Section 3: Future Projections", "printed_page": "81"},
+            {"level": 2, "label": "", "title": "Section 4: Policy Options", "printed_page": "107"},
+            {"level": 1, "label": "", "title": "Collaborators", "printed_page": "140"},
+            {"level": 1, "label": "", "title": "Annexes", "printed_page": "142"},
+        ]
+        self.assertEqual(bs.toc._choose_primary_level(colon_container, total_pages=160), 2)
+
+        # 3. Unlabeled 2-page Part dividers (recto Part page + blank verso, gap==2) promote L1 -> L2
+        unlabeled_parts = [
+            {"level": 1, "title": "Contents", "pdf_page": 3},
+            {"level": 1, "title": "Theoretical Foundations", "pdf_page": 11},
+            {"level": 2, "title": "Logic and Sets", "pdf_page": 13},
+            {"level": 2, "title": "Proof Methods", "pdf_page": 35},
+            {"level": 1, "title": "Experimental Design", "pdf_page": 61},
+            {"level": 2, "title": "Data Collection", "pdf_page": 63},
+            {"level": 2, "title": "Error Analysis", "pdf_page": 89},
+            {"level": 1, "title": "Applied Modeling", "pdf_page": 115},
+            {"level": 2, "title": "Linear Systems", "pdf_page": 117},
+            {"level": 2, "title": "Nonlinear Dynamics", "pdf_page": 141},
+            {"level": 1, "title": "Index", "pdf_page": 175},
+        ]
+        self.assertEqual(bs.toc._choose_primary_level(unlabeled_parts, total_pages=185), 2)
+
+        # 4. Negative guard: chapters with 1-page intro before first section (gap==1) MUST stay at level 1
+        chapters_gap1 = [
+            {"level": 1, "title": "Preface", "pdf_page": 5},
+            {"level": 1, "title": "Vector Spaces", "pdf_page": 15},
+            {"level": 2, "title": "Coordinates", "pdf_page": 16},
+            {"level": 2, "title": "Subspaces", "pdf_page": 30},
+            {"level": 1, "title": "Linear Maps", "pdf_page": 45},
+            {"level": 2, "title": "Null Spaces", "pdf_page": 46},
+            {"level": 2, "title": "Matrices", "pdf_page": 62},
+            {"level": 1, "title": "Eigenvalues", "pdf_page": 81},
+            {"level": 2, "title": "Invariant Subspaces", "pdf_page": 82},
+            {"level": 2, "title": "Spectral Theory", "pdf_page": 98},
+            {"level": 1, "title": "Index", "pdf_page": 120},
+        ]
+        self.assertEqual(bs.toc._choose_primary_level(chapters_gap1, total_pages=128), 1)
+
+        # 5. Negative guard: explicit "Chapter N" L1 nodes with gap==2 MUST stay at level 1
+        explicit_chapters_gap2 = [
+            {"level": 1, "title": "Chapter 1: Foundations", "pdf_page": 11},
+            {"level": 2, "title": "Basic Concepts", "pdf_page": 13},
+            {"level": 2, "title": "Core Theorems", "pdf_page": 29},
+            {"level": 1, "title": "Chapter 2: Methods", "pdf_page": 47},
+            {"level": 2, "title": "Algorithms", "pdf_page": 49},
+            {"level": 2, "title": "Benchmarks", "pdf_page": 65},
+            {"level": 1, "title": "Chapter 3: Synthesis", "pdf_page": 83},
+            {"level": 2, "title": "Evaluation", "pdf_page": 85},
+            {"level": 2, "title": "Outlook", "pdf_page": 101},
+            {"level": 1, "title": "Chapter 4: Future Work", "pdf_page": 119},
+            {"level": 2, "title": "Open Problems", "pdf_page": 121},
+            {"level": 2, "title": "Summary", "pdf_page": 137},
+        ]
+        self.assertEqual(bs.toc._choose_primary_level(explicit_chapters_gap2, total_pages=155), 1)
+
+    def test_utf16be_page_labels_decoding_and_hints(self) -> None:
+        self.assertEqual(bs.constants._decode_page_label("<FEFF>1"), "1")
+        self.assertEqual(bs.constants._decode_page_label("<FEFF>xiii"), "xiii")
+        self.assertEqual(bs.constants._decode_page_label("<FEFF00430031>"), "C1")
+        self.assertEqual(bs.constants._decode_page_label("<FEFF006300760072>1"), "cvr1")
+
+        class _LabelPage:
+            def __init__(self, lbl: str) -> None:
+                self._lbl = lbl
+
+            def get_label(self) -> str:
+                return self._lbl
+
+        class _LabelDoc(list):
+            def get_page_labels(self) -> list[dict]:
+                return [{"startpage": 0, "style": "r"}, {"startpage": 10, "style": "D"}]
+
+        mock_doc = _LabelDoc(
+            [_LabelPage(f"<FEFF>{r}") for r in ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x")]
+            + [_LabelPage(f"<FEFF>{n}") for n in range(1, 41)]
+        )
+        hints = bs.features._extract_page_label_hints(mock_doc)
+        self.assertTrue(hints["has_page_labels"])
+        self.assertTrue(hints["has_non_arabic_prefix"])
+        self.assertEqual(hints["arabic_start_printed"], 1)
+        self.assertEqual(hints["arabic_start_pdf_page"], 11)
+        self.assertEqual(hints["page_label_offset"], 10)
+
+    def test_two_phase_front_matter_alignment_prevents_pre_toc_bleed_and_folds_roman(self) -> None:
+        pdf = self.root / "input" / "pre_toc_bleed_guard.pdf"
+        doc = pymupdf.open()
+        _add_text_page(doc, heading="Synthetic Handbook")  # p.1
+        _add_text_page(doc, body="Copyright notice and publisher colophon.")  # p.2
+        _add_text_page(doc, heading="Acknowledgments", footer="iii")  # p.3
+        _add_text_page(doc, heading="Introduction", footer="iv")  # p.4
+        # p.5-6: Printed TOC
+        toc_p5 = (
+            "Acknowledgments ........................................ iii\n"
+            "Introduction ........................................... iv\n"
+            "Table of Contents ...................................... v\n"
+            "Preface ................................................ vii\n"
+            "Chapter 1: System Architecture ......................... 1\n"
+            "Chapter 2: Data Pipelines .............................. 15\n"
+            "Chapter 3: Deployment Strategies ....................... 30\n"
+        )
+        _add_text_page(doc, heading="Table of Contents", body=toc_p5, footer="v")  # p.5
+        _add_text_page(doc, body="Chapter 4: Reliability Engineering ..................... 45\nReferences ............................................. 58\n", footer="vi")  # p.6
+        _add_text_page(doc, heading="Preface", footer="vii")  # p.7
+        _add_text_page(doc, body="Blank verso before chapter 1.")  # p.8
+        _add_text_page(doc, body="Epigraph page.")  # p.9
+        # Body starts p.10 = printed p.1 (offset +9)
+        ch_starts = {
+            10: "Chapter 1: System Architecture",
+            24: "Chapter 2: Data Pipelines",
+            39: "Chapter 3: Deployment Strategies",
+            54: "Chapter 4: Reliability Engineering",
+            67: "References",
+        }
+        for p in range(10, 74):
+            pr = p - 9
+            # Deliberate body-page decoys that previously caused PreTocBleed!
+            if p == 45:
+                _add_text_page(doc, heading="Acknowledgments", body="Project credits inside chapter 3.", footer=str(pr))
+            elif p == 47:
+                _add_text_page(doc, heading="Preface", body="Section preface decoy.", footer=str(pr))
+            else:
+                _add_text_page(doc, heading=ch_starts.get(p, ""), footer="" if p in ch_starts else str(pr))
+        doc.save(str(pdf))
+        doc.close()
+
+        spec_entries = [
+            {"label": "", "title": "Acknowledgments", "printed_page": "iii", "level": 1},
+            {"label": "", "title": "Introduction", "printed_page": "iv", "level": 1},
+            {"label": "", "title": "Table of Contents", "printed_page": "v", "level": 1},
+            {"label": "", "title": "Preface", "printed_page": "vii", "level": 1},
+            {"label": "Chapter 1", "title": "System Architecture", "printed_page": "1", "level": 1},
+            {"label": "Chapter 2", "title": "Data Pipelines", "printed_page": "15", "level": 1},
+            {"label": "Chapter 3", "title": "Deployment Strategies", "printed_page": "30", "level": 1},
+            {"label": "Chapter 4", "title": "Reliability Engineering", "printed_page": "45", "level": 1},
+            {"label": "", "title": "References", "printed_page": "58", "level": 1},
+        ]
+        spec_path = self.root / "work" / "pre_toc_spec.json"
+        spec_path.write_text(json.dumps({"toc_pages": [5, 6], "entries": spec_entries}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = bs.resolve_split(pdf, spec_path, repo_root=self.root)
+
+        by_title = {r["title"]: r["pdf_page"] for r in res["resolved_entries"]}
+        # Zero PreTocBleed: every front-matter entry stays strictly before body start (p.10)
+        self.assertEqual(by_title["Acknowledgments"], 3)
+        self.assertEqual(by_title["Introduction"], 4)
+        self.assertEqual(by_title["Table of Contents"], 5)
+        self.assertEqual(by_title["Preface"], 7)
+        self.assertEqual(by_title["System Architecture"], 10)
+        self.assertEqual(by_title["References"], 67)
+        # Roman-paged front-matter (including Introduction on "iv") folds cleanly into 00_front_matter (p.1-9)
+        plan = res["suggested_plan"]
+        self.assertEqual(plan[0]["role"], "front_matter")
+        self.assertEqual((plan[0]["start_page"], plan[0]["end_page"]), (1, 9))
+        self.assertEqual(plan[1]["role"], "chapter")
+        self.assertEqual(plan[1]["start_page"], 10)
+        self.assertEqual(plan[-1]["role"], "back_matter")
+        self.assertEqual(plan[-1]["start_page"], 67)
+
+    def test_toc_blank_verso_1line_tail_brief_full_split_and_midbook_garbled_opener(self) -> None:
+        # 1. Brief Contents (p.3) + Full Contents (p.4-5) + 1-line tail (p.6) + blank "Contents" verso (p.7)
+        pdf1 = self.root / "input" / "toc_brief_full_1line_blankverso.pdf"
+        doc1 = pymupdf.open()
+        _add_text_page(doc1, heading="Cover")  # p.1
+        _add_text_page(doc1, body="Copyright")  # p.2
+        brief_txt = "\n".join(
+            [
+                "Chapter 1: Getting Started ......................... 1",
+                "Chapter 2: Core Workflow ........................... 80",
+                "Chapter 3: Advanced Tuning ......................... 180",
+                "Appendix A: Reference .............................. 290",
+            ]
+        )
+        _add_text_page(doc1, heading="Brief Contents", body=brief_txt)  # p.3
+        full_p4 = "\n".join(
+            [
+                "Chapter 1: Getting Started ......................... 1",
+                "1.1 Installation ................................... 3",
+                "1.2 Configuration .................................. 18",
+                "Chapter 2: Core Workflow ........................... 80",
+                "2.1 Daily Commands ................................. 85",
+            ]
+        )
+        _add_text_page(doc1, heading="Contents", body=full_p4)  # p.4
+        full_p5 = "\n".join(
+            [
+                "Chapter 3: Advanced Tuning ......................... 180",
+                "3.1 Profiling Tools ................................ 190",
+                "3.2 Memory Optimization ............................ 230",
+                "Appendix A: Reference .............................. 290",
+            ]
+        )
+        _add_text_page(doc1, header="Contents", body=full_p5)  # p.5
+        # p.6: 1-line TOC continuation tail (must NOT be silently truncated!)
+        p6 = doc1.new_page(width=595, height=842)
+        p6.insert_text((50, 42), "Contents", fontsize=9.0, fontname="helv")
+        p6.insert_text((60, 110), "Appendix B: Additional Tables ...................... 312", fontsize=10.5, fontname="helv")
+        # p.7: Blank verso carrying ONLY running header "Contents" (0 TOC lines -> must NOT be included!)
+        p7 = doc1.new_page(width=595, height=842)
+        p7.insert_text((50, 42), "Contents", fontsize=9.0, fontname="helv")
+        for _ in range(25):
+            _add_text_page(doc1, body="Standard body paragraph.")
+        doc1.save(str(pdf1))
+        det1 = bs.toc._detect_printed_toc_pages(doc1)
+        self.assertEqual(det1, [4, 5, 6])
+        doc1.close()
+
+        # 2. Image-only / near-empty page immediately before mid-book TOC start (min_first_ints >= 50) -> garbled flag
+        pdf2 = self.root / "input" / "toc_midbook_garbled_before.pdf"
+        doc2 = pymupdf.open()
+        _add_text_page(doc2, heading="Cover")  # p.1
+        _add_text_page(doc2, body="Copyright")  # p.2
+        img_pg = doc2.new_page(width=595, height=842)  # p.3: image-only missing page 1 of TOC
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 8, 8), False)
+        pix.set_rect(pix.irect, (200, 200, 200))
+        img_pg.insert_image(pymupdf.Rect(50, 50, 545, 790), pixmap=pix)
+        toc_p4 = "\n".join(
+            [
+                "Chapter 9: Market Institutions ..................... 95",
+                "Chapter 10: Property Rights ........................ 118",
+                "Chapter 11: Contract Enforcement ................... 142",
+                "Chapter 12: Arbitration ............................ 168",
+                "Index .............................................. 210",
+            ]
+        )
+        _add_text_page(doc2, header="Contents", body=toc_p4)  # p.4
+        for _ in range(20):
+            _add_text_page(doc2, body="Body text.")
+        doc2.save(str(pdf2))
+        garbled = bs.toc._detect_garbled_toc_adjacent_pages(doc2, [4])
+        self.assertIn(3, garbled)
+        doc2.close()
+
+    def test_mid_book_glossary_guard_monotonic_trailing_back_matter_and_lettered_appendices(self) -> None:
+        # 1. Mid-book Glossary (p.200/500) must stay chapter; multi-part chapter never split across roles;
+        #    trailing Symbols & Control Summaries after References (>=65%) become back_matter monotonically.
+        entries_500 = [
+            {"title": "Preface", "pdf_page": 3},
+            {"title": "Chapter 1: Setup", "pdf_page": 15},
+            {"title": "Chapter 2: Core Guide", "pdf_page": 90},
+            {"title": "Glossary", "pdf_page": 200},
+            {"title": "Release Notes", "pdf_page": 215},  # 245p -> auto-subdivided into 3 parts!
+            {"title": "Migration Guide", "pdf_page": 460},
+            {"title": "References", "pdf_page": 470},
+            {"title": "Symbols", "pdf_page": 482},
+            {"title": "Control Summaries", "pdf_page": 491},
+        ]
+        plan_500 = bs.planner._build_split_plan(500, entries_500, [], max_chapter_pages=100)
+        roles_by_title = [(p["title"], p["role"]) for p in plan_500]
+        self.assertEqual(dict(roles_by_title)["Glossary"], "chapter")
+        rn_roles = {p["role"] for p in plan_500 if p["title"].startswith("Release Notes")}
+        self.assertEqual(rn_roles, {"chapter"})
+        self.assertEqual(dict(roles_by_title)["References"], "back_matter")
+        self.assertEqual(dict(roles_by_title)["Symbols"], "back_matter")
+        self.assertEqual(dict(roles_by_title)["Control Summaries"], "back_matter")
+        # Strictly monotonic zone order: front_matter -> chapter -> back_matter
+        order_map = {"front_matter": 0, "chapter": 1, "back_matter": 2}
+        seq = [order_map[p["role"]] for p in plan_500]
+        self.assertEqual(seq, sorted(seq))
+
+        # 2. Early lettered appendices ("A.: ...", "B.: ...", "C.: ...") strictly after numbered chapters
+        #    starting at 37.5% of book (e.g. short policy report with large appendices) -> all back_matter
+        entries_early_app = [
+            {"label": "CHAPTER 1:", "title": "Overview", "pdf_page": 10},
+            {"label": "CHAPTER 2:", "title": "Methodology", "pdf_page": 22},
+            {"label": "CHAPTER 3:", "title": "Findings", "pdf_page": 34},
+            {"label": "A.", "title": "Detailed Vectors", "pdf_page": 45},
+            {"label": "B.", "title": "Benchmarks", "pdf_page": 75},
+            {"label": "C.", "title": "Summary Tables", "pdf_page": 98},
+            {"label": "", "title": "References", "pdf_page": 112},
+        ]
+        plan_app = bs.planner._build_split_plan(120, entries_early_app, [])
+        for p in plan_app:
+            if p["start_page"] >= 45:
+                self.assertEqual(p["role"], "back_matter", f"Expected back_matter for {p}")
+            elif p["start_page"] >= 10:
+                self.assertEqual(p["role"], "chapter", f"Expected chapter for {p}")
+
+        # 3. Unnumbered-chapter book with trailing sequential A/B appendices in last 35% -> back_matter
+        entries_unnum = [
+            {"title": "Introduction", "pdf_page": 10},
+            {"title": "Components", "pdf_page": 40},
+            {"title": "Output Formats", "pdf_page": 80},
+            {"title": "A Software Tools", "pdf_page": 120},
+            {"title": "B Software Usage", "pdf_page": 135},
+            {"title": "Bibliography", "pdf_page": 150},
+        ]
+        plan_unnum = bs.planner._build_split_plan(160, entries_unnum, [])
+        role_map_u = {p["start_page"]: p["role"] for p in plan_unnum}
+        self.assertEqual(role_map_u[120], "back_matter")
+        self.assertEqual(role_map_u[135], "back_matter")
+
+    def test_silent_high_conf_downgrade_toc_typo_override_and_priority2b_bold_subsplit(self) -> None:
+        def _mk_feat(p: int, *, hf: list[int], headings: list[dict] | None = None, n_lines: int = 12, large_top: bool = False) -> dict:
+            h_list = headings or []
+            return {
+                "pdf_page": p,
+                "hf_nums": hf,
+                "hf_labels": set(),
+                "headings": h_list,
+                "top_body_ascii": "",
+                "has_large_top_heading": large_top,
+                "max_font_pt": 18.0 if large_top else 10.0,
+                "head_lines": [f"Dense prose line {k}" for k in range(n_lines)],
+                "tail_lines": [],
+            }
+
+        def _mk_heading(txt: str, sz: float = 18.0, bold: bool = True, y0: float = 0.20) -> dict:
+            n = bs.constants._normalize_text(txt)
+            na = bs.constants._normalize_text(txt, strip_accents=True)
+            return {"text": txt, "norm": n, "norm_ascii": na, "tokens_ascii": frozenset(na.split()), "size": sz, "bold": bold, "y0": y0}
+
+        # Build 40p synthetic features with constant offset +5 (pdf = printed + 5)
+        feats = [_mk_feat(p, hf=[p - 5] if p >= 6 else []) for p in range(1, 41)]
+        # Ch.1 real heading on p.6 (printed 1), Ch.2 real heading on p.20 (printed 15, TOC typo says 17 -> p.22!),
+        # Ch.3 dense prose with NO heading anywhere near p.32 (printed 27) -> must NOT get "high" confidence!
+        feats[5] = _mk_feat(6, hf=[1], headings=[_mk_heading("Foundations")], large_top=True)
+        feats[19] = _mk_feat(20, hf=[15], headings=[_mk_heading("Historical Context")], large_top=True)
+        feats[34] = _mk_feat(35, hf=[30], headings=[_mk_heading("Conclusion")], large_top=True)
+        om = bs.alignment._build_offset_model(feats, {}, set())
+
+        entries = [
+            {"label": "1", "title": "Foundations", "printed_page": "1", "level": 1},
+            {"label": "2", "title": "Historical Context", "printed_page": "17", "level": 1},  # +2p TOC typo!
+            {"label": "3", "title": "Missing Heading Section", "printed_page": "27", "level": 1},
+            {"label": "4", "title": "Conclusion", "printed_page": "30", "level": 1},
+        ]
+        res = bs.alignment._align_entries_dp(entries, feats, 10.0, om, set(), {}, min_page=1, max_page=40)
+        # Exact prominent heading at p.20 overrides the +2p TOC typo at dense-prose p.22
+        self.assertEqual(res[1]["pdf_page"], 20)
+        # Dense prose page p.32 with ts=0.0 must be downgraded to "medium" (never silent "high"!)
+        self.assertEqual(res[2]["pdf_page"], 32)
+        self.assertNotEqual(res[2]["confidence"], "high")
+
+        # Priority 2b subsplit: bold body-sized statutory heading ("§ 107. ...") chosen over midpoint
+        sub_feats = [_mk_feat(p, hf=[p], headings=[], n_lines=12) for p in range(1, 151)]
+        sub_feats[73] = _mk_feat(
+            74,
+            hf=[74],
+            headings=[_mk_heading("§ 107. Limitations on exclusive rights", sz=10.0, bold=True, y0=0.16)],
+        )
+        chosen_p, basis, _ = bs.planner._find_best_subsplit_page(1, 150, 75, [], sub_feats, 10.0)
+        self.assertEqual(chosen_p, 74)
+        self.assertEqual(basis, "heading")
+
 
 if __name__ == "__main__":
     unittest.main()
