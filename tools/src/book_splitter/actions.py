@@ -19,6 +19,12 @@ from .alignment import (
     _build_candidate_snippets,
     _build_offset_model,
 )
+from .bookmarks import (
+    _choose_primary_level,
+    _extract_primary_and_subs,
+    _snap_off_by_one_bookmarks,
+    _validate_embedded_toc,
+)
 from .confinement import (
     _compact_items_for_stdout,
     _print_book_json,
@@ -51,15 +57,11 @@ from .features import (
     _extract_page_label_hints,
 )
 from .planner import _build_split_plan, _validate_and_normalize_parts
-from .toc import (
+from .printed_toc import (
     _check_toc_page_coverage,
-    _choose_primary_level,
     _detect_garbled_toc_adjacent_pages,
     _detect_printed_toc_pages,
     _extract_bounded_pages_text,
-    _extract_primary_and_subs,
-    _snap_off_by_one_bookmarks,
-    _validate_embedded_toc,
 )
 
 def inspect_book(
