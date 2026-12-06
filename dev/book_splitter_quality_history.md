@@ -33,7 +33,7 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | Mốc | TOC Exact / F1 (SilentTrunc) | Align ±0p / ±1p (PreTocBleed · SilentHC) | Auto ZoneExact · PageRole | Auto BndF1 ±0p / ±1p | Auto SubClean · Clean | Forced T1 ZoneExact · BndF1 ±1p · Clean | Tốc độ Med / P99 / Max ¹ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | 89,2% / 98,3% (1) | 94,1% / 97,1% (30 · 5) | 55,2% · 97,3% | 87,7% / 90,1% | 86,2% · 40,0% (42/105) | 49,0% · 84,2% · 29,4% (30/102) | 5,66s / 59,01s / 70,82s |
-| **Sau tối ưu (`Unreleased`)** | **97,1% / 99,2% (0)** | **96,0% / 99,3% (0 · 4)** | **72,4% · 98,8%** | **94,2% / 98,0%** | **89,2% · 56,2% (59/105)** | **73,5% · 97,8% · 59,8% (61/102)** | **4,80s / 38,84s / 57,09s** |
+| **v1.1.70** | **97,1% / 99,2% (0)** | **96,0% / 99,3% (0 · 4)** | **72,4% · 98,8%** | **94,2% / 98,0%** | **89,2% · 56,2% (59/105)** | **73,5% · 97,8% · 59,8% (61/102)** | **4,80s / 38,84s / 57,09s** |
 
 - Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở cả hai mốc.
 - Số mục `ResolveSplit` tăng từ `1.671 → 2.123` (+452 mục chương cấp 2 được mở khóa ở các sách cấu trúc `Part → Chapter`), trong khi số lỗi nặng `> 1p` giảm từ `49 → 14` (-71%) và `0` hồi quy thật trên toàn bộ 105 cuốn.
@@ -45,7 +45,7 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | Mốc | TOC Exact / F1 (SilentTrunc) | Align ±0p / ±1p (PreTocBleed · SilentHC) | Auto ZoneExact · PageRole | Auto BndF1 ±0p / ±1p · Clean | Forced T1 ZoneExact · PageRole | Forced T1 BndF1 ±0p / ±1p · Clean | Tốc độ Med / Max ¹ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | 100,0% / 100,0% (0) | 96,9% / 98,5% (2 · 0) | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 55,6% · 98,5% | 80,0% / 82,2% · 22,2% (2/9) | 6,45s / 112,26s |
-| **Sau tối ưu (`Unreleased`)** | **100,0% / 100,0% (0)** | 94,3% / 96,9% (**0** · 4) ² | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 33,3% · **99,5%** ² | **90,3% / 93,5%** · 11,1% (1/9) | **4,28s / 18,48s** |
+| **v1.1.70** | **100,0% / 100,0% (0)** | 94,3% / 96,9% (**0** · 4) ² | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 33,3% · **99,5%** ² | **90,3% / 93,5%** · 11,1% (1/9) | **4,28s / 18,48s** |
 
 - Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở cả hai mốc.
 
@@ -60,9 +60,9 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | Mốc | Tập | Commit | Ngày đo (UTC) | `code_fingerprint_sha256` (12 ký tự) | `dataset_fingerprint_sha256` (12 ký tự) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | `train` (105 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `16edd79cb3f9` ³ |
-| Sau tối ưu (`Unreleased`) | `train` (105 cuốn) | `603261c*` | 2026-12-06 | `d756330f3275` | `0054c0012b57` ³ |
+| v1.1.70 | `train` (105 cuốn) | `c253303` | 2026-12-06 | `d756330f3275` | `0054c0012b57` ³ |
 | Baseline (`v1.1.69`) | `holdout` (10 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `55605fc2dd20` |
-| Sau tối ưu (`Unreleased`) | `holdout` (10 cuốn) | `603261c*` | 2026-12-06 | `d756330f3275` | `55605fc2dd20` |
+| v1.1.70 | `holdout` (10 cuốn) | `c253303` | 2026-12-06 | `d756330f3275` | `55605fc2dd20` |
 
 ³ Hai mã `dataset_fingerprint_sha256` của tập `train` chỉ khác nhau ở trường siêu dữ liệu `"split"` (đổi tên từ `"holdout"` sang `"train"` khi tách thêm tập `holdout` độc lập 10 cuốn); toàn bộ 105 tệp PDF và mọi ranh giới/nhãn đơn vị bên trong đều giữ nguyên 100%.
 
@@ -70,7 +70,7 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 
 ## Ghi chú cải tiến theo mốc
 
-- **`Unreleased` (sau `v1.1.69`):**
+- **v1.1.70:**
   - Hợp nhất `label + title` (`_entry_full_title`) và sửa regex số chương kèm dấu `:`/`.`, mở khóa nhận diện `Part → Chapter` ở Tầng 1 và bổ sung **Case 3** cho trang ngăn `Part` không nhãn có trang trắng mặt trái (`gap == 2` trên ≥ 60% nhóm thân sách, chặn chương có trang dẫn 1 trang `gap == 1` và chương đánh nhãn `Chapter N`).
   - Căn chỉnh hai pha `_align_primary_entries_two_phase` (căn thân sách trước, rồi giới hạn tiền tố Front Matter hoàn toàn trước trang đầu thân sách) — đưa `PreTocBleed` về **0** trên cả `train` và `holdout`.
   - Giải mã tiền tố UTF-16BE `<FEFF...>` trong `PageLabels`, bổ sung gấp Front Matter theo số trang La Mã khi thiếu `PageLabels`, hoàn thiện phát hiện phụ lục chữ cái `A., B., C.`, bảo vệ `Glossary` giữa sách, lan truyền đơn điệu `back_matter` theo nhóm chương, và bổ sung Priority 2b nhận tiêu đề đậm có cấu trúc khi chia chương > 100 trang.

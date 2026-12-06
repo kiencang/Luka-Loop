@@ -2,7 +2,7 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [Unreleased]
+## [1.1.70] - 2026-12-07
 ### Added
 - **Bộ khung benchmark 4 trục công khai cho bộ chia sách (`dev/eval_book_splitter.py`, `dev/lint_book_truth.py`, `dev/book_benchmark_spec.md`, `dev/book_structure_guide.html`, `dev/book_splitter_quality_history.md`, `dev/DEVELOPMENT.md`):** tách biệt Ground Truth chuẩn công nghiệp (NISO BITS + W3C EPUB 3 + ICDAR BSE, Schema v1.1) khỏi lớp chiếu chính sách vận hành (*Policy Projection*), đo đồng thời 4 trục (TOC in, căn chỉnh `ResolveSplit`, kế hoạch đầu-cuối Auto & Forced Tier 1, an toàn & tốc độ) trên tập `train` (105 sách · 48.325 trang) và tập `holdout` khóa (10 sách · 4.816 trang).
 
