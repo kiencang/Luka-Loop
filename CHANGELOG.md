@@ -2,6 +2,14 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.72] - 2026-12-07
+### Changed
+- **Tái cấu trúc thuần túy mã nguồn bộ chia sách (`tools/src/book_splitter/`, `dev/DEVELOPMENT.md`) — không thay đổi hành vi hay thuật toán:**
+  - Tách đôi `toc.py` (`1.855` dòng) thành `bookmarks.py` (Tầng 0 bookmark nhúng, `864` dòng), `printed_toc.py` (Tầng 1 mục lục in trực quan, `1.005` dòng) và giữ `toc.py` (`53` dòng) làm lớp tương thích re-export.
+  - Tách logic chia nhỏ chương `> 100` trang sang `subsplit.py` (`298` dòng) và tách hàm `_build_split_plan` (`362 → ~75` dòng) trong `planner.py` thành 5 hàm pha rõ trách nhiệm (`_dedupe_and_absorb_dividers`, `_find_first_body_index`, `_find_lettered_appendix_indices`, `_is_back_matter_entry`, `_propagate_monotonic_back_matter`).
+  - Tách hàm `_align_entries_dp` (`379 → ~40` dòng) trong `alignment.py` thành 4 bước độc lập (`_bootstrap_coarse_offset_model`, `_score_entry_candidates`, `_solve_monotonic_dp`, `_build_resolved_alignment`).
+  - Bảo toàn phân tầng 1 chiều không vòng lặp trên toàn bộ 10 module; kiểm chứng khớp giống hệt **100% từng trường dữ liệu** trên `105/105` sách `train` (48.325 trang) so với `v1.1.71`, **247/247** Python unittest, **17/17** PowerShell 5.1, **17/17** PowerShell 7 và `ruff` 0 lỗi.
+
 ## [1.1.71] - 2026-12-07
 ### Fixed
 - **Nâng cấp chia phụ lục cuối sách, gom nhóm phần ngắn kề nhau và căn chỉnh số trang La Mã trong bộ chia sách (`tools/src/book_splitter/` — `constants.py`, `features.py`, `toc.py`, `alignment.py`, `planner.py`, `actions.py`):**
