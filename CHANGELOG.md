@@ -2,6 +2,14 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.73] - 2026-12-07
+### Changed
+- **Chuẩn hóa độ phức tạp mã nguồn (`C901 <= 25`), tách bộ test chia sách và kích hoạt kiểm tra kiểu tĩnh `mypy` trong CI (`pyproject.toml`, `.github/workflows/ci.yml`, `tools/src/`, `tests/`) — tái cấu trúc kỹ thuật thuần túy, không thay đổi hành vi người dùng:**
+  - **Giảm độ phức tạp rẽ nhánh (`C901 <= 25`) & xóa mã lặp (`tools/src/book_splitter/`, `tools/src/packager.py`, `tools/src/pdf_export.py`):** tách gọn toàn bộ 8 hàm phức tạp trong bộ chia sách (`_extract_visual_rows`, `_score_row_subset`, `_choose_primary_level`, `_extract_primary_and_subs`, `_snap_off_by_one_bookmarks`, `_score_entry_candidates`, `_extract_book_page_features`, `_merge_tiny_parts`) cùng `embed_images_and_package` trong `packager.py`; bảo toàn chuỗi ngoại lệ (`from exc`, `B904`) trong `pdf_export.py`.
+  - **Tách tệp test chia sách (`tests/`):** tách `test_book_splitter.py` (`3.055` dòng · `61` test) thành `_book_splitter_helpers.py` và 5 tệp test theo module (`test_book_bookmarks.py`, `test_book_printed_toc.py`, `test_book_alignment.py`, `test_book_planner.py`, `test_book_actions_security.py`).
+  - **Thêm `pyproject.toml` khóa chuẩn `ruff` (`E, F, B, C901 <= 25`) và `mypy==1.15.0` vào CI (`.github/workflows/ci.yml`, `tools/src/path_guards.py`, `tools/src/book_splitter/printed_toc.py`):** bổ sung `@overload` cho `assert_safe_output_path(Path) -> Path`, mở rộng `protected_paths` sang `Sequence[str | Path] | None`, và kích hoạt kiểm tra kiểu tĩnh trên 21 tệp nguồn (`book_splitter/` + lõi/đóng gói/bảo mật/CLI), giữ nguyên 100% mã `figure_detector/` và `image_ops.py` để bảo toàn dấu vân tay DocLayNet.
+  - **Kiểm chứng:** `mypy` **0 lỗi** trên `21` tệp, `ruff` **0 lỗi**, **247/247** Python unittest, **17/17** PowerShell 5.1, **17/17** PowerShell 7 và khớp giống hệt **100% từng trường dữ liệu** trên `105/105` sách `train` so với `v1.1.71`.
+
 ## [1.1.72] - 2026-12-07
 ### Changed
 - **Tái cấu trúc thuần túy mã nguồn bộ chia sách (`tools/src/book_splitter/`, `dev/DEVELOPMENT.md`) — không thay đổi hành vi hay thuật toán:**
