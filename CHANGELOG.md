@@ -2,6 +2,14 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.74] - 2026-12-07
+### Fixed
+- **Cứu hộ phần đuôi sách thiếu bookmark/mục lục, bảo toàn thứ tự đọc dòng có số mũ chú thích và hoàn thiện lan truyền đơn điệu vùng cuối sách trong bộ chia sách (`tools/src/book_splitter/` — `constants.py`, `features.py`, `planner.py`, `subsplit.py`):**
+  - **Cứu hộ đuôi sách `Bibliography` / `Works Cited` / `References` / `Index` bị thiếu (`constants.py`, `features.py`, `planner.py`):** bổ sung `_detect_trailing_back_matter` quét nhẹ vùng `25%` cuối sách sau mốc cuối cùng để phát hiện tiêu đề lớn đầu trang (`>= 1,35× body_size`, `0,07 <= y0 <= 0,45`) chưa có trong bookmark hoặc mục lục in; tích hợp đầy đủ chốt bảo vệ chống cắt nhầm mục `References` lặp lại ở cuối từng chương, bỏ qua trang thông báo mỏng `< 5` trang ở trang cuối sách và không cứu hộ trùng tên mục đã có.
+  - **Bảo toàn thứ tự đọc ngang khi tiêu đề có chỉ số mũ & mở rộng chốt `k + 1` chẻ chương dài (`features.py`, `subsplit.py`):** bổ sung `_sort_lines_reading_order` gom các mảnh chữ chồng lấn dọc thực sự (`overlap >= 45%`, `Δy0 <= 0,015`) theo thứ tự trái → phải để chỉ số mũ chú thích (như `¹`) không nâng nhẹ cạnh trên `y0` làm đảo ngược số thứ tự mục trước tên tiêu đề; đồng thời mở rộng nhánh thử `k + 1` tránh `midpoint` trong `_subdivide_long_chapter` sang cả nguồn tiêu đề `features` (chỉ nhận khi thực sự giảm số `midpoint`).
+  - **Lan truyền kẹp giữa cho báo cáo có phụ lục dữ liệu mở sớm (`planner.py`):** trong `_propagate_monotonic_back_matter`, hạ ngưỡng kẹp giữa xuống `>= 30%` tổng số trang khi mốc mở đầu là phần cuối sách mạnh (không thuộc nhóm nhạy cảm giữa sách như `Glossary`/`Notes`), phía sau không còn `Chapter`/`Part`/`Epilogue`/`Afterword` và có chốt `back_matter` cuối sách ở `>= 65%` — đưa số cuốn bị đảo thứ tự vùng về **`0/105`**.
+  - **Kết quả đo (`dev/book_splitter_quality_history.md`):** trên 105 sách `train` (0 hồi quy), Auto `Clean Book` tăng `62,9% → 67,6%` (`66 → 71/105`, +5 cuốn), `ZoneExact` tăng `72,4% → 75,2%`, `PageRole` tăng `98,8% → 99,3%`, `Boundary F1 (±1p)` tăng `98,4% → 98,6%`, `SubClean` nhảy vọt `89,7% → 98,6%` (`71/72`, chỉ còn 1 vết cắt xấu toàn kho) và Forced Tier 1 `Clean Book` tăng `64,7% → 70,6%` (`66 → 72/102`, +6 cuốn); trên 10 sách `holdout` khóa độc lập (0 hồi quy), Auto giữ nguyên `60,0%` (`6/10`) và Forced Tier 1 `Clean Book` tăng `33,3% → 44,4%` (`3 → 4/9`, +11,1 pp), `ZoneExact` tăng `33,3% → 44,4%`; bổ sung 4 unit test hồi quy mới trong `tests/test_book_planner.py` (`251/251` Python, `17/17` PS 5.1, `17/17` PS 7, `ruff` và `mypy` 0 lỗi).
+
 ## [1.1.73] - 2026-12-07
 ### Changed
 - **Chuẩn hóa độ phức tạp mã nguồn (`C901 <= 25`), tách bộ test chia sách và kích hoạt kiểm tra kiểu tĩnh `mypy` trong CI (`pyproject.toml`, `.github/workflows/ci.yml`, `tools/src/`, `tests/`) — tái cấu trúc kỹ thuật thuần túy, không thay đổi hành vi người dùng:**

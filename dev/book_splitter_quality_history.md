@@ -34,10 +34,12 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | 89,2% / 98,3% (1) | 94,1% / 97,1% (30 · 5) | 55,2% · 97,3% | 87,7% / 90,1% | 86,2% · 40,0% (42/105) | 49,0% · 84,2% · 29,4% (30/102) | 5,66s / 59,01s / 70,82s |
 | v1.1.70 | 97,1% / 99,2% (0) | 96,0% / 99,3% (0 · 4) | 72,4% · 98,8% | 94,2% / 98,0% | 89,2% · 56,2% (59/105) | 73,5% · 97,8% · 59,8% (61/102) | 4,80s / 38,84s / 57,09s |
-| **v1.1.71 – v1.1.73** | **97,1% / 99,2% (0)** | **96,1% / 99,5% (0 · 4)** | **72,4% · 98,8%** | **94,6% / 98,4%** | **89,7% · 62,9% (66/105)** | **73,5% · 98,0% · 64,7% (66/102)** | **4,67s / 42,98s / 70,92s** |
+| v1.1.71 – v1.1.73 | 97,1% / 99,2% (0) | 96,1% / 99,5% (0 · 4) | 72,4% · 98,8% | 94,6% / 98,4% | 89,7% · 62,9% (66/105) | 73,5% · 98,0% · 64,7% (66/102) | 4,67s / 42,98s / 70,92s |
+| **v1.1.74** | **97,1% / 99,2% (0)** | **96,1% / 99,5% (0 · 4)** | **75,2% · 99,3%** | **94,8% / 98,6%** | **98,6% · 67,6% (71/105)** | **76,5% · 98,2% · 70,6% (72/102)** | **4,50s / 24,57s / 58,03s** |
 
 - Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở mọi mốc.
 - Qua `v1.1.70 → v1.1.71`, số mục `ResolveSplit` tăng `2.123 → 2.134` (nhờ mở các vỏ bọc cuối sách), số lỗi lệch nặng `> 1p` tiếp tục giảm `14 → 10`, Auto Clean tăng thêm **+7 cuốn** (`59 → 66/105`) và Forced Tier 1 Clean tăng thêm **+5 cuốn** (`61 → 66/102`) với 0 hồi quy thực sự.
+- Qua `v1.1.73 → v1.1.74`, Auto Clean tăng thêm **+5 cuốn** (`66 → 71/105`), Forced Tier 1 Clean tăng thêm **+6 cuốn** (`66 → 72/102`), Auto `SubClean` tăng mạnh `89,7% → 98,6%` (`71/72`) và lỗi đảo thứ tự vùng (`non-monotonic`) về **`0/105`** trên cả hai nhánh (0 hồi quy).
 
 ---
 
@@ -47,7 +49,8 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Baseline (`v1.1.69`) | 100,0% / 100,0% (0) | 96,9% / 98,5% (2 · 0) | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 55,6% · 98,5% | 80,0% / 82,2% · 22,2% (2/9) | 6,45s / 112,26s |
 | v1.1.70 | 100,0% / 100,0% (0) | 94,3% / 96,9% (0 · 4) ² | 60,0% · 99,2% | 92,3% / 92,8% · 40,0% (4/10) | 33,3% · 99,5% ² | 90,3% / 93,5% · 11,1% (1/9) | 4,28s / 18,48s |
-| **v1.1.71 – v1.1.73** | **100,0% / 100,0% (0)** | **94,4% / 96,9% (0 · 4)** | **60,0% · 99,2%** | **94,2% / 95,2% · 60,0% (6/10)** | **33,3% · 99,5%** | **92,1% / 95,2% · 33,3% (3/9)** | **4,99s / 16,07s** |
+| v1.1.71 – v1.1.73 | 100,0% / 100,0% (0) | 94,4% / 96,9% (0 · 4) | 60,0% · 99,2% | 94,2% / 95,2% · 60,0% (6/10) | 33,3% · 99,5% | 92,1% / 95,2% · 33,3% (3/9) | 4,99s / 16,07s |
+| **v1.1.74** | **100,0% / 100,0% (0)** | **94,4% / 96,9% (0 · 4)** | **60,0% · 99,2%** | **94,2% / 95,2% · 60,0% (6/10)** | **44,4% · 99,8%** | **92,1% / 95,2% · 44,4% (4/9)** | **4,47s / 14,83s** |
 
 - Bảo toàn 100% số trang và trần `≤ 100` trang/tệp: **100,0% / 100,0%** ở mọi mốc.
 
@@ -64,9 +67,11 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 | Baseline (`v1.1.69`) | `train` (105 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `16edd79cb3f9` ³ |
 | v1.1.70 | `train` (105 cuốn) | `c253303` | 2026-12-06 | `d756330f3275` | `0054c0012b57` ³ |
 | v1.1.71 – v1.1.73 | `train` (105 cuốn) | `a3c0545` … `3c5a7a7` | 2026-12-06 | `cbe2588abb2b` / `006328d80e04` | `0054c0012b57` ³ |
+| v1.1.74 | `train` (105 cuốn) | `5c08a29` | 2026-12-07 | `56b63c1d6e92` | `0054c0012b57` ³ |
 | Baseline (`v1.1.69`) | `holdout` (10 cuốn) | `603261c` | 2026-12-06 | `1cef9657e587` | `55605fc2dd20` |
 | v1.1.70 | `holdout` (10 cuốn) | `c253303` | 2026-12-06 | `d756330f3275` | `55605fc2dd20` |
 | v1.1.71 – v1.1.73 | `holdout` (10 cuốn) | `a3c0545` … `3c5a7a7` | 2026-12-06 | `cbe2588abb2b` / `006328d80e04` | `55605fc2dd20` |
+| v1.1.74 | `holdout` (10 cuốn) | `5c08a29` | 2026-12-07 | `56b63c1d6e92` | `55605fc2dd20` |
 
 ³ Hai mã `dataset_fingerprint_sha256` của tập `train` chỉ khác nhau ở trường siêu dữ liệu `"split"` (đổi tên từ `"holdout"` sang `"train"` khi tách thêm tập `holdout` độc lập 10 cuốn); toàn bộ 105 tệp PDF và mọi ranh giới/nhãn đơn vị bên trong đều giữ nguyên 100%.
 
@@ -74,6 +79,10 @@ Toàn bộ tệp PDF và nhãn chi tiết của sách bên thứ ba chỉ lưu c
 
 ## Ghi chú cải tiến theo mốc
 
+- **v1.1.74:**
+  - Bổ sung `_detect_trailing_back_matter` trong `features.py` / `planner.py` để cứu hộ các mục `Bibliography`, `Works Cited`, `References`, `Index` nổi bật ở 25% cuối sách bị thiếu bookmark hoặc mục lục in, kèm chốt chặn `References` lặp lại ở cuối từng chương và bỏ qua trang notice `< 5` trang ở cuối sách.
+  - Bổ sung `_sort_lines_reading_order` trong `features.py` để giữ thứ tự đọc trái → phải giữa các mảnh dòng chồng lấn dọc có số mũ chú thích (`¹`), đồng thời mở rộng nhánh thử `k + 1` tránh `midpoint` trong `subsplit.py` sang cả nguồn tiêu đề `features` — nâng `train` Auto `SubClean` lên `98,6%` (`71/72`).
+  - Hạ ngưỡng lan truyền kẹp giữa trong `_propagate_monotonic_back_matter` xuống `>= 30%` tổng số trang khi mốc mở đầu là `back_matter` mạnh, phía sau không còn `Chapter`/`Part`/`Epilogue`/`Afterword` và có chốt `back_matter` cuối sách (`>= 65%`) — đưa `non-monotonic` về `0/105` và nâng `holdout` Forced Tier 1 `Clean` từ `33,3% → 44,4%` (`3 → 4/9`) với 0 hồi quy.
 - **v1.1.73:** giảm độ phức tạp rẽ nhánh (`C901 <= 25`) cho 8 hàm lớn trong `book_splitter/`, tách `tests/test_book_splitter.py` thành 5 tệp test theo module và kích hoạt `ruff` (`C901`/`B`) + `mypy==1.15.0` trong `pyproject.toml` & CI; không đổi logic — kiểm chứng khớp 100% từng trường dữ liệu trên cả `105/105` cuốn `train` so với `v1.1.71` (`code_fingerprint` cập nhật từ `8d03e21c66ea` → `006328d80e04` sau 1 dòng chú thích kiểu `goto_ints: list[int]`).
 - **v1.1.72:** tái cấu trúc thuần túy nội bộ `tools/src/book_splitter/` (tách `toc.py` → `bookmarks.py` + `printed_toc.py` + facade `toc.py`, tách `subsplit.py` khỏi `planner.py`, cắt nhỏ `_build_split_plan` và `_align_entries_dp`); không đổi logic hay ngưỡng — kiểm chứng đối chiếu khớp 100% từng trường dữ liệu trên cả `105/105` cuốn `train` so với `v1.1.71`.
 - **v1.1.71:**
