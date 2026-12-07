@@ -2,6 +2,12 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.75] - 2026-12-07
+### Changed
+- **Siết chuẩn độ rộng trang & lề ngang cho tài liệu 1 cột ở chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `.agents/skills/pdf-to-html-vi-layout/SKILL.md`):**
+  - Thay hướng dẫn độ rộng cũ ở Mục 2.2 bằng bảng chọn 3 bậc rõ ràng (`--page-width`, `--page-pad-x` và lề in `@page`) nhắm vùng chữ thực `640px–680px` (`~72–80` ký tự/dòng ở `Inter 18px`) cho tài liệu 1 cột tiêu chuẩn (`760px–780px`, lề ngang `48px–56px`), tách biệt với tài liệu 1 cột có sidebar/bảng rất rộng (`820px–860px`) và tài liệu 2–3 cột/slide ngang (`920px–1000px`), kèm quy tắc không kéo rộng cả tài liệu 1 cột lên `>= 840px` chỉ vì một vài bảng ngắn.
+  - Đổi giá trị mặc định trong bộ CSS mẫu Mục 2.4 từ `--page-width: 900px` sang `--page-width: 780px` kèm biến `--page-pad-x: 52px` (`.pdf-page { padding: 40px var(--page-pad-x); }`), cập nhật `@page { size: A4; margin: 12mm 16mm; }` cho bản PDF 1 cột cân đối hơn, bổ sung bước rà soát độ rộng theo số cột vào Checklist Mục 5 và đồng bộ thông số dòng/KB của `si_layout.md` trong `SKILL.md` (`12/12` `test_skill_contracts.py` PASS).
+
 ## [1.1.74] - 2026-12-07
 ### Fixed
 - **Cứu hộ phần đuôi sách thiếu bookmark/mục lục, bảo toàn thứ tự đọc dòng có số mũ chú thích và hoàn thiện lan truyền đơn điệu vùng cuối sách trong bộ chia sách (`tools/src/book_splitter/` — `constants.py`, `features.py`, `planner.py`, `subsplit.py`):**
