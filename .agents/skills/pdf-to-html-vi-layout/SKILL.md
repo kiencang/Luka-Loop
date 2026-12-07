@@ -64,7 +64,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
 ---
 
 ## Bước 3: Nạp `si_layout.md` & Tái tạo Từng Trang vào `work\draft.html`
-1. **Nạp chỉ dẫn thiết kế:** Đọc **trọn 1 lần** [si_layout.md](./si_layout.md) (~264 dòng / ~25 KB — đọc toàn bộ trong một lần, không chia đoạn).
+1. **Nạp chỉ dẫn thiết kế:** Đọc **trọn 1 lần** [si_layout.md](./si_layout.md) (~271 dòng / ~27 KB — đọc toàn bộ trong một lần, không chia đoạn).
    - *Tiết kiệm token đọc lại:* Nếu tài liệu `<= 6 trang` và `work\translated.md` vừa được tạo ngay ở lượt trước (đã nằm đầy đủ trong ngữ cảnh), dùng trực tiếp để dựng HTML — **không đọc lại `work\translated.md`**; chỉ đọc lại theo từng đoạn khi tài liệu dài đã chia nhiều lô hoặc ngữ cảnh đã cũ.
 2. **Dựng `work\draft.html` (`<!DOCTYPE html> ... </html>`) chuẩn [si_layout.md](./si_layout.md):**
    - **Chế độ thuần HTML/CSS:** **TUYỆT ĐỐI KHÔNG** viết thanh công cụ đọc, hộp Mục lục tự động, lightbox phóng to ảnh hay bất kỳ `<script>` nào (ngoại trừ đúng 1 thẻ `<script id="MathJax-script" ...>` nếu bài có LaTeX `\( \)` / `\[ \]` — và nhớ **chừa khoảng trắng quanh `<` và `>`**: `\( x < y \)`). Chuyển hóa sạch toàn bộ tag trung gian từ `work\translated.md` — kể cả thẻ mở và thẻ đóng (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `<!-- p:N -->`, `<!-- cont -->`...) — và gắn `<a href="..." target="_blank" rel="noopener">` cho mọi URL/DOI trong `References`.
