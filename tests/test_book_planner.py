@@ -508,6 +508,189 @@ class TestBookPlanner(BookSplitterTestBase):
         self.assertEqual((back_parts[0]["start_page"], back_parts[0]["end_page"]), (71, 84))
         self.assertEqual((back_parts[1]["start_page"], back_parts[1]["end_page"]), (85, 96))
 
+    def test_reading_order_keeps_superscript_shifted_heading_left_to_right(self) -> None:
+        # Superscript raises right fragment's y0 slightly above left fragment on the same row.
+        lines = [
+            {
+                "text": "Memorandum of Conversation1",
+                "hf_text": "Memorandum of Conversation1",
+                "size": 9.9,
+                "max_size": 10.0,
+                "bold": True,
+                "chars": 27,
+                "y0": 0.0946,
+                "y1": 0.1125,
+                "x0": 0.200,
+                "x1": 0.543,
+            },
+            {
+                "text": "10.",
+                "hf_text": "10.",
+                "size": 10.0,
+                "max_size": 10.0,
+                "bold": True,
+                "chars": 3,
+                "y0": 0.0973,
+                "y1": 0.1125,
+                "x0": 0.136,
+                "x1": 0.166,
+            },
+            # Vertically stacked body lines right below must stay strictly top-to-bottom.
+            {
+                "text": "First body line",
+                "hf_text": "First body line",
+                "size": 10.0,
+                "max_size": 10.0,
+                "bold": False,
+                "chars": 15,
+                "y0": 0.1200,
+                "y1": 0.1340,
+                "x0": 0.500,
+                "x1": 0.800,
+            },
+            {
+                "text": "Second body line",
+                "hf_text": "Second body line",
+                "size": 10.0,
+                "max_size": 10.0,
+                "bold": False,
+                "chars": 16,
+                "y0": 0.1350,
+                "y1": 0.1490,
+                "x0": 0.136,
+                "x1": 0.450,
+            },
+        ]
+        ordered = bs.features._sort_lines_reading_order(lines)
+        self.assertEqual(
+            [ln["text"] for ln in ordered],
+            ["10.", "Memorandum of Conversation1", "First body line", "Second body line"],
+        )
+        headings, _ = bs.features._extract_page_prominent_headings(ordered, body_size=10.0)
+        texts = [h["text"] for h in headings]
+        self.assertIn("10. Memorandum of Conversation1", texts)
+        self.assertNotIn("Memorandum of Conversation1 10.", texts)
+
+    def test_early_strong_back_matter_sandwich_propagation_and_guards(self) -> None:
+        # 1. Data-heavy report: strong Appendix opener at 33% + 176p data guide + Acknowledgments at 98%
+        entries = [
+            {"title": "1: Overview", "pdf_page": 7},
+            {"title": "2: Findings", "pdf_page": 45},
+            {"title": "Appendix: Methodology", "pdf_page": 95},
+            {"title": "User Guide", "pdf_page": 108},  # 176p -> auto-subdivided into 2 parts
+            {"title": "Acknowledgments", "pdf_page": 284},
+        ]
+        plan = bs.planner._build_split_plan(290, entries, [], max_chapter_pages=100)
+        order_map = {"front_matter": 0, "chapter": 1, "back_matter": 2}
+        seq = [order_map[p["role"]] for p in plan]
+        self.assertEqual(seq, sorted(seq))
+        ug_roles = {p["role"] for p in plan if p["title"].startswith("User Guide")}
+        self.assertEqual(ug_roles, {"back_matter"})
+
+        # 2. Guard: if an explicit Chapter follows the early Appendix, do NOT promote sandwiched sections.
+        entries_with_later_ch = [
+            {"title": "1: Overview", "pdf_page": 7},
+            {"title": "Appendix: Interim Data", "pdf_page": 95},
+            {"title": "Case Profiles", "pdf_page": 115},
+            {"title": "Chapter 3: Synthesis", "pdf_page": 180},
+            {"title": "Acknowledgments", "pdf_page": 270},
+        ]
+        plan_guarded = bs.planner._build_split_plan(290, entries_with_later_ch, [], max_chapter_pages=100)
+        by_t = {p["title"]: p["role"] for p in plan_guarded}
+        self.assertEqual(by_t["Case Profiles"], "chapter")
+        self.assertEqual(by_t["Chapter 3: Synthesis"], "chapter")
+
+    def test_subsplit_heading_slack_avoids_midpoint_without_extra_splits(self) -> None:
+        # 193p chapter (p.1..193): k=2 forces narrow cut window [94..101]. Placing headings only at p.72 & p.136
+        # makes k=2 hit midpoint, while k+1=3 finds two clean headings with 0 midpoints.
+        def _empty_feat(p: int) -> dict[str, object]:
+            return {
+                "pdf_page": p,
+                "hf_nums": [],
+                "hf_labels": set(),
+                "headings": [],
+                "top_body_norm": "",
+                "top_body_ascii": "",
+                "max_font_pt": 10.0,
+                "has_large_top_heading": False,
+                "head_lines": [],
+                "tail_lines": [],
+            }
+
+        feats = [_empty_feat(p) for p in range(1, 194)]
+        for hp, label in [(72, "12. First Dispatch"), (136, "24. Second Dispatch")]:
+            feats[hp - 1]["headings"] = [
+                {
+                    "text": label,
+                    "norm": label.lower(),
+                    "norm_ascii": label.lower(),
+                    "tokens_ascii": frozenset(label.lower().split()),
+                    "size": 10.0,
+                    "bold": True,
+                    "y0": 0.10,
+                }
+            ]
+        parts = bs.planner._subdivide_long_chapter("01", "Archive", 1, 193, 100, [], feats, 10.0)
+        self.assertEqual(len(parts), 3)
+        self.assertEqual([p["start_page"] for p in parts], [1, 72, 136])
+        self.assertFalse(any(p.get("split_basis") == "midpoint" for p in parts))
+
+        # Without any headings at all, k+1 would still have midpoints -> keep minimal k=2.
+        blank_feats = [_empty_feat(p) for p in range(1, 194)]
+        parts_blank = bs.planner._subdivide_long_chapter("01", "Dense", 1, 193, 100, [], blank_feats, 10.0)
+        self.assertEqual(len(parts_blank), 2)
+
+    def test_trailing_back_matter_rescue_and_per_chapter_references_guard(self) -> None:
+        import pymupdf
+
+        # 1. Book missing bookmarks for trailing Bibliography (p.48..54) & Index (p.55..60),
+        #    plus a 1-page notice-style stub test.
+        doc = pymupdf.open()
+        try:
+            for p in range(1, 61):
+                pg = doc.new_page(width=420, height=600)
+                if p == 48:
+                    pg.insert_text((50, 90), "Bibliography", fontsize=20)
+                elif p == 55:
+                    pg.insert_text((50, 90), "Index", fontsize=20)
+                pg.insert_text((50, 150), f"Standard body paragraph text on page {p} of this sample book.", fontsize=10)
+
+            primaries = [
+                {"title": "Chapter 1 Foundations", "pdf_page": 1},
+                {"title": "Chapter 2 Systems", "pdf_page": 20},
+                {"title": "Chapter 3 Applications", "pdf_page": 38},
+            ]
+            plan = bs.planner._build_split_plan(60, primaries, [], doc=doc)
+            self.assertEqual(len(plan), 5)
+            self.assertEqual((plan[2]["start_page"], plan[2]["end_page"], plan[2]["role"]), (38, 47, "chapter"))
+            self.assertEqual((plan[3]["title"], plan[3]["start_page"], plan[3]["end_page"], plan[3]["role"]), ("Bibliography", 48, 54, "back_matter"))
+            self.assertEqual((plan[4]["title"], plan[4]["start_page"], plan[4]["end_page"], plan[4]["role"]), ("Index", 55, 60, "back_matter"))
+        finally:
+            doc.close()
+
+        # 2. Per-chapter References guard: every chapter ends with a "References" heading -> MUST NOT rescue last one,
+        #    and a 1-page trailing "INDEX" stub on the very last page MUST NOT be rescued.
+        doc_per_ch = pymupdf.open()
+        try:
+            for p in range(1, 61):
+                pg = doc_per_ch.new_page(width=420, height=600)
+                if p in (16, 34, 52):
+                    pg.insert_text((50, 90), "References", fontsize=16)
+                elif p == 60:
+                    pg.insert_text((50, 90), "INDEX", fontsize=18)
+                pg.insert_text((50, 150), f"Body text line for chapter content on page {p}.", fontsize=10)
+
+            primaries = [
+                {"title": "Chapter 1", "pdf_page": 1},
+                {"title": "Chapter 2", "pdf_page": 20},
+                {"title": "Chapter 3", "pdf_page": 38},
+            ]
+            plan_guard = bs.planner._build_split_plan(60, primaries, [], doc=doc_per_ch)
+            self.assertEqual(len(plan_guard), 3)
+            self.assertEqual((plan_guard[-1]["start_page"], plan_guard[-1]["end_page"], plan_guard[-1]["role"]), (38, 60, "chapter"))
+        finally:
+            doc_per_ch.close()
+
 
 if __name__ == "__main__":
     unittest.main()

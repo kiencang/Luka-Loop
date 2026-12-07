@@ -28,6 +28,7 @@ from .constants import (
     _parse_bare_roman_part,
     _slugify_segment,
 )
+from .features import _detect_trailing_back_matter
 from .subsplit import _find_best_subsplit_page, _find_heading_y_norm, _subdivide_long_chapter
 
 __all__ = [
@@ -461,38 +462,54 @@ def _is_back_matter_entry(
 
 
 def _propagate_monotonic_back_matter(parts: list[dict[str, Any]], total_pages: int) -> None:
-    """Promote untagged sandwiched or trailing sections in the final 35% of the book to `back_matter`."""
+    """Promote untagged sandwiched or trailing sections to `back_matter` while preserving chapter headings."""
     group_start_page: dict[int, int] = {}
     for p in parts:
         gid = p.get("_group_id")
         if gid is not None and gid not in group_start_page:
             group_start_page[gid] = int(p["start_page"])
 
-    def _can_promote_to_back_matter(p: dict[str, Any]) -> bool:
+    def _is_explicit_body_heading(pt_title: str) -> bool:
+        return bool(
+            _EXPLICIT_CHAPTER_OR_PART_RE.match(pt_title)
+            or re.match(r"^(?:(?:first|second|third)\s+)?(?:epilogue|afterword)\b", pt_title, re.IGNORECASE)
+        )
+
+    def _can_promote_to_back_matter(p: dict[str, Any], *, min_ratio: float = 0.65) -> bool:
         if p.get("role") != "chapter":
             return False
         gid = p.get("_group_id")
         eff_start = group_start_page.get(gid, int(p["start_page"])) if gid is not None else int(p["start_page"])
-        if eff_start < int(total_pages * 0.65):
+        if eff_start < int(total_pages * min_ratio):
             return False
         pt_title = str(p.get("title") or "").strip()
-        if _EXPLICIT_CHAPTER_OR_PART_RE.match(pt_title) or re.match(
-            r"^(?:(?:first|second|third)\s+)?(?:epilogue|afterword)\b", pt_title, re.IGNORECASE
-        ):
-            return False
-        return True
+        return not _is_explicit_body_heading(pt_title)
 
     back_indices = [i for i, p in enumerate(parts) if p.get("role") == "back_matter"]
     if len(back_indices) >= 2:
         first_bm, last_bm = back_indices[0], back_indices[-1]
+        first_title = str(parts[first_bm].get("title") or "").strip()
+        # Allow earlier sandwich propagation (>=30% of book) when a strong back-matter opener
+        # (e.g. Appendix/Annex/References, not mid-book Glossary/Notes) is followed solely by
+        # non-chapter data/profile sections before a trailing back-matter anchor (>=65%).
+        has_body_heading_after = any(
+            _is_explicit_body_heading(str(parts[k].get("title") or "").strip())
+            for k in range(first_bm + 1, len(parts))
+        )
+        strong_early_sandwich = bool(
+            not _MID_BOOK_CAUTION_BACK_RE.match(first_title)
+            and int(parts[last_bm]["start_page"]) >= int(total_pages * 0.65)
+            and not has_body_heading_after
+        )
+        sandwich_min_ratio = 0.30 if strong_early_sandwich else 0.65
         for i in range(first_bm + 1, last_bm):
-            if _can_promote_to_back_matter(parts[i]):
+            if _can_promote_to_back_matter(parts[i], min_ratio=sandwich_min_ratio):
                 parts[i]["role"] = "back_matter"
     if back_indices:
         last_bm = back_indices[-1]
         if int(parts[last_bm]["start_page"]) >= int(total_pages * 0.65):
             for i in range(last_bm + 1, len(parts)):
-                if _can_promote_to_back_matter(parts[i]):
+                if _can_promote_to_back_matter(parts[i], min_ratio=0.65):
                     parts[i]["role"] = "back_matter"
 
 
@@ -515,6 +532,17 @@ def _build_split_plan(
 
     first_body_idx = _find_first_body_index(deduped, total_pages, page_label_hints)
     body_entries = deduped[first_body_idx:]
+    rescued_back = _detect_trailing_back_matter(
+        total_pages,
+        body_entries,
+        all_subsections,
+        features=features,
+        body_size=body_size,
+        doc=doc,
+        min_part_pages=min_chapter_pages,
+    )
+    if rescued_back:
+        body_entries = body_entries + rescued_back
     first_body_page = int(body_entries[0]["pdf_page"])
 
     parts: list[dict[str, Any]] = []

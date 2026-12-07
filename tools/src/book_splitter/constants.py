@@ -224,6 +224,14 @@ _TOC_SELF_ENTRY_RE = re.compile(
     r"^(?:table\s+of\s+contents?|brief\s+contents?|detailed\s+contents?|contents|mục\s+lục)\s*$",
     re.IGNORECASE,
 )
+_TRAILING_BACK_MATTER_RESCUE_RE = re.compile(
+    r"^(?:bibliography|works\s+cited|references|index|(?:author|subject|name|general)\s+index)$",
+    re.IGNORECASE,
+)
+_TRAILING_REFS_RESCUE_RE = re.compile(
+    r"^(?:bibliography|works\s+cited|references)$",
+    re.IGNORECASE,
+)
 _STANDALONE_PAGE_NUM_RE = re.compile(
     r"^(?:page\s+|trang\s+|p\.?\s*)?[—–\-\|•·\[\(]*+\s*+(\d{1,4})\s*+[—–\-\|•·\]\)]*+$",
     re.IGNORECASE,

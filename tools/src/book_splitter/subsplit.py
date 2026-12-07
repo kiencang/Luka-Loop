@@ -275,7 +275,8 @@ def _subdivide_long_chapter(
     if k >= 2 and has_sub_density and (count / float(k)) > (max_chapter_pages * 0.90):
         k += 1
     cut_starts, cut_reasons = _run_subsplit_pass(k)
-    if has_sub_density and "midpoint" in cut_reasons and k < count // max(1, DEFAULT_MIN_CHAPTER_PAGES):
+    has_split_candidates = has_sub_density or (features is not None)
+    if has_split_candidates and "midpoint" in cut_reasons and k < count // max(1, DEFAULT_MIN_CHAPTER_PAGES):
         alt_starts, alt_reasons = _run_subsplit_pass(k + 1)
         if alt_reasons.count("midpoint") < cut_reasons.count("midpoint"):
             cut_starts, cut_reasons = alt_starts, alt_reasons

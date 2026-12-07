@@ -15,12 +15,15 @@ from .constants import (
     _PUA_SYMBOL_RE,
     _STANDALONE_PAGE_NUM_RE,
     _STANDALONE_ROMAN_PAGE_RE,
+    _TRAILING_BACK_MATTER_RESCUE_RE,
+    _TRAILING_REFS_RESCUE_RE,
     _WHITESPACE_RE,
     MIN_TEXT_CHARS_PER_PAGE,
     MIN_TEXT_PAGE_RATIO,
     SCAN_SAMPLE_COUNT,
     _decode_page_label,
     _display_bbox,
+    _entry_full_title,
     _normalize_pua_digits,
     _normalize_text,
     _page_get_text_dict,
@@ -101,6 +104,41 @@ def _extract_page_label_hints(doc: Any) -> dict[str, Any]:
     return hints
 
 
+def _sort_lines_reading_order(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sort lines top-to-bottom while keeping vertically overlapping same-row fragments left-to-right.
+
+    Prevents superscripts or footnote markers on a right-side fragment (e.g. ``10.`` + ``Title¹``)
+    from raising its ``y0`` slightly above the left-side number and scrambling reading order.
+    """
+    if len(lines) <= 1:
+        return list(lines)
+    ordered = sorted(lines, key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
+    rows: list[list[dict[str, Any]]] = []
+    row_spans: list[tuple[float, float]] = []
+    for ln in ordered:
+        y0 = float(ln["y0"])
+        y1 = float(ln["y1"])
+        h = max(1e-4, y1 - y0)
+        if rows:
+            ry0, ry1 = row_spans[-1]
+            rh = max(1e-4, ry1 - ry0)
+            overlap = min(y1, ry1) - max(y0, ry0)
+            if (y0 - ry0) <= 0.015 and overlap >= 0.45 * min(h, rh):
+                rows[-1].append(ln)
+                new_y1 = min(ry1, y1) if abs(y1 - ry1) > 0.015 else max(ry1, y1)
+                row_spans[-1] = (min(ry0, y0), new_y1)
+                continue
+        rows.append([ln])
+        row_spans.append((y0, y1))
+
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        if len(row) > 1:
+            row.sort(key=lambda it: (round(it["x0"], 4), round(it["y0"], 4)))
+        result.extend(row)
+    return result
+
+
 def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
     """Return structured text lines sorted top-to-bottom plus page height."""
     rect = page.rect
@@ -175,8 +213,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
                     "x1": x1,
                 }
             )
-    lines_out.sort(key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
-    return lines_out, page_h
+    return _sort_lines_reading_order(lines_out), page_h
 
 
 def _estimate_body_font_size(doc: Any) -> float:
@@ -278,7 +315,7 @@ def _extract_page_prominent_headings(
         elif len(top_body) < 12:
             top_body.append(ln["text"])
 
-    top_prominent = sorted(large_prominent + bold_prominent, key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
+    top_prominent = _sort_lines_reading_order(large_prominent + bold_prominent)
 
     def _make_heading_item(text_val: str, size_val: float, bold_val: bool, y0_val: float) -> dict[str, Any]:
         norm = _normalize_text(text_val)
@@ -371,3 +408,201 @@ def _detect_fallback_headings(features: list[dict[str, Any]], body_size: float, 
             if len(found) >= 100:
                 break
     return found
+
+
+_TRAILING_BM_KEYWORDS = ("bibliography", "works cited", "references", "index")
+_TRAILING_REFS_KEYWORDS = ("bibliography", "works cited", "references")
+
+
+def _page_has_keywords(page: Any, keywords: tuple[str, ...]) -> bool:
+    """Fast plain-text pre-filter to skip pages that cannot contain a target trailing heading."""
+    raw = (page.get_text("text") or "")[:1500].lower()
+    return any(kw in raw for kw in keywords)
+
+
+def _find_matching_top_heading_on_page(
+    page: Any,
+    pattern: re.Pattern[str],
+    min_size: float,
+) -> str | None:
+    """Return the first prominent top-half single line matching `pattern` on `page`, or `None`."""
+    lines, _ = _extract_page_lines(page)
+    for ln in lines:
+        if 0.07 <= ln["y0"] <= 0.45 and ln["size"] >= min_size:
+            txt = ln["text"].strip()
+            if pattern.match(txt):
+                return txt
+    return None
+
+
+def _has_per_chapter_references(
+    body_entries: list[dict[str, Any]],
+    all_subsections: list[dict[str, Any]],
+    last_p: int,
+    eff_body_size: float,
+    *,
+    features: list[dict[str, Any]] | None = None,
+    doc: Any = None,
+) -> bool:
+    """Detect whether the book places per-chapter `References`/`Bibliography` sections inside earlier chapters."""
+    sub_ref_cnt = sum(
+        1
+        for s in all_subsections
+        if _TRAILING_REFS_RESCUE_RE.match(str(s.get("title") or "").strip())
+    )
+    if sub_ref_cnt >= 2:
+        return True
+
+    min_ref_size = eff_body_size * 1.25
+    if features is not None:
+        for feat in features[: max(0, last_p - 1)]:
+            for h in feat.get("headings", []):
+                if (
+                    0.07 <= float(h.get("y0", 1.0)) <= 0.45
+                    and float(h.get("size", 0.0)) >= min_ref_size
+                    and _TRAILING_REFS_RESCUE_RE.match(str(h.get("text") or "").strip())
+                ):
+                    return True
+        return False
+
+    if doc is None:
+        return False
+
+    # Tier 0 fast probe: inspect the trailing half (up to 25p) of up to 4 preceding chapters.
+    ordered_starts = sorted({int(e["pdf_page"]) for e in body_entries if int(e["pdf_page"]) <= last_p})
+    prev_ranges: list[tuple[int, int]] = []
+    for i in range(len(ordered_starts) - 1):
+        ch_s = ordered_starts[i]
+        ch_e = ordered_starts[i + 1] - 1
+        if ch_e > ch_s + 2:
+            prev_ranges.append((ch_s, ch_e))
+    for ch_s, ch_e in prev_ranges[-4:]:
+        span = ch_e - ch_s + 1
+        probe_from = max(ch_s + 1, ch_e - min(25, max(6, span // 2)) + 1)
+        for p in range(probe_from, ch_e + 1):
+            pg = doc[p - 1]
+            if not _page_has_keywords(pg, _TRAILING_REFS_KEYWORDS):
+                continue
+            if _find_matching_top_heading_on_page(pg, _TRAILING_REFS_RESCUE_RE, min_ref_size):
+                return True
+    return False
+
+
+def _scan_trailing_candidates_from_features(
+    features: list[dict[str, Any]],
+    scan_start: int,
+    total_pages: int,
+    body_size: float,
+    existing_canons: set[str],
+) -> list[dict[str, Any]]:
+    """Collect distinct prominent trailing back-matter headings from pre-extracted page features."""
+    min_sz = body_size * 1.35
+    seen_canons = set(existing_canons)
+    candidates: list[dict[str, Any]] = []
+    for p in range(scan_start, min(total_pages, len(features)) + 1):
+        for h in features[p - 1].get("headings", []):
+            if not (0.07 <= float(h.get("y0", 1.0)) <= 0.45 and float(h.get("size", 0.0)) >= min_sz):
+                continue
+            txt = str(h.get("text") or "").strip()
+            if not _TRAILING_BACK_MATTER_RESCUE_RE.match(txt):
+                continue
+            canon = _normalize_text(txt)
+            if canon in seen_canons:
+                continue
+            seen_canons.add(canon)
+            display = txt.title() if txt.isupper() else txt
+            candidates.append({"title": display, "pdf_page": p, "role": "back_matter", "confidence": "high"})
+            break
+    return candidates
+
+
+def _scan_trailing_candidates_from_doc(
+    doc: Any,
+    scan_start: int,
+    total_pages: int,
+    existing_canons: set[str],
+) -> tuple[list[dict[str, Any]], float]:
+    """Lazily scan tail pages of `doc` for unbookmarked Bibliography/References/Index headings."""
+    seen_canons = set(existing_canons)
+    candidates: list[dict[str, Any]] = []
+    eff_body_size: float | None = None
+    for p in range(scan_start, min(total_pages, len(doc)) + 1):
+        pg = doc[p - 1]
+        if not _page_has_keywords(pg, _TRAILING_BM_KEYWORDS):
+            continue
+        lines, _ = _extract_page_lines(pg)
+        matched_line: dict[str, Any] | None = None
+        for ln in lines:
+            if 0.07 <= ln["y0"] <= 0.45 and _TRAILING_BACK_MATTER_RESCUE_RE.match(ln["text"].strip()):
+                matched_line = ln
+                break
+        if matched_line is None:
+            continue
+        if eff_body_size is None:
+            eff_body_size = _estimate_body_font_size(doc)
+        if matched_line["size"] < eff_body_size * 1.35:
+            continue
+        txt = matched_line["text"].strip()
+        canon = _normalize_text(txt)
+        if canon in seen_canons:
+            continue
+        seen_canons.add(canon)
+        display = txt.title() if txt.isupper() else txt
+        candidates.append({"title": display, "pdf_page": p, "role": "back_matter", "confidence": "high"})
+    return candidates, (eff_body_size if eff_body_size is not None else 10.0)
+
+
+def _detect_trailing_back_matter(
+    total_pages: int,
+    body_entries: list[dict[str, Any]],
+    all_subsections: list[dict[str, Any]],
+    *,
+    features: list[dict[str, Any]] | None = None,
+    body_size: float = 10.0,
+    doc: Any = None,
+    min_part_pages: int = 5,
+) -> list[dict[str, Any]]:
+    """Rescue prominent unbookmarked trailing Bibliography/References/Index sections in the final 25% of a book."""
+    if total_pages < 40 or not body_entries or (features is None and doc is None):
+        return []
+    min_tail = max(3, int(min_part_pages))
+    last_p = max(int(e["pdf_page"]) for e in body_entries)
+    scan_start = max(last_p + 5, int(total_pages * 0.75))
+    if scan_start > total_pages - min_tail + 1:
+        return []
+
+    existing_canons: set[str] = set()
+    for e in body_entries:
+        existing_canons.add(_normalize_text(_entry_full_title(e)))
+        existing_canons.add(_normalize_text(str(e.get("title") or "")))
+    existing_canons.discard("")
+
+    if features is not None:
+        eff_body_size = body_size
+        candidates = _scan_trailing_candidates_from_features(
+            features, scan_start, total_pages, body_size, existing_canons
+        )
+    else:
+        candidates, eff_body_size = _scan_trailing_candidates_from_doc(
+            doc, scan_start, total_pages, existing_canons
+        )
+
+    if not candidates:
+        return []
+
+    if any(_TRAILING_REFS_RESCUE_RE.match(str(c["title"])) for c in candidates):
+        if _has_per_chapter_references(
+            body_entries, all_subsections, last_p, eff_body_size, features=features, doc=doc
+        ):
+            candidates = [c for c in candidates if not _TRAILING_REFS_RESCUE_RE.match(str(c["title"]))]
+
+    # Drop short trailing stubs (e.g. a 1-page "Index available online" notice at the final page).
+    while candidates and (total_pages - int(candidates[-1]["pdf_page"]) + 1) < min_tail:
+        candidates.pop()
+    filtered: list[dict[str, Any]] = []
+    for idx_c, cand in enumerate(candidates):
+        c_start = int(cand["pdf_page"])
+        c_end = int(candidates[idx_c + 1]["pdf_page"]) - 1 if idx_c + 1 < len(candidates) else total_pages
+        if (c_end - c_start + 1) >= min_tail:
+            filtered.append(cand)
+    return filtered
