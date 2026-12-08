@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.76] - 2026-12-08
+### Changed
+- **Làm rõ dấu câu vắt trang `<!-- cont -->` thành cặp dấu ở ranh giới trang trong chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_translation.md`, `.agents/skills/pdf-to-html-vi-layout/si_layout.md`):** bỏ yêu cầu mơ hồ "đánh dấu chính xác chỗ chia cắt" bên trong câu (không ánh xạ được khi câu tiếng Việt đổi trật tự từ); nay đặt `<!-- cont -->` ở cuối Trang `N` (sát ngay sau mảnh câu đầu, trước `[FN]`/`[FOOTER]`) và ở đầu Trang `N+1` (sát ngay trước phần câu còn lại, sau `[HEADER]`), chia câu tiếng Việt tại ranh giới cụm từ/mệnh đề tự nhiên sao cho mỗi mảnh ứng xấp xỉ phần chữ gốc trên trang đó; `si_layout.md` mô tả đây là cặp dấu và checklist ghi rõ "nối mượt những câu vắt trang".
+
 ## [1.1.75] - 2026-12-07
 ### Changed
 - **Siết chuẩn độ rộng trang & lề ngang cho tài liệu 1 cột ở chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `.agents/skills/pdf-to-html-vi-layout/SKILL.md`):**
