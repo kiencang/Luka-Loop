@@ -40,14 +40,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
 1. **Kiểm kê ảnh & Đọc đối chiếu (không tốn lượt thừa):**
    - **PDF thuần văn bản (`0` hình):** Nếu Bước 1 báo `Extracted 0 figures` (`"figures": []` và `"scanned_pages": []`) và kiểm tra PDF xác nhận không sót hình minh họa → bỏ qua bước xem ảnh và fallback, dịch thẳng sang `work\translated.md`.
    - **Dùng `manifest.json` trên stdout:** Nếu Bước 1 đã in khối `=== MANIFEST JSON START === ... === MANIFEST JSON END ===`, dùng ngay (không đọc lại `work\assets\manifest.json`; chỉ đọc tệp đó theo từng đoạn khi stdout báo vượt ngưỡng 16 KB). **CẢNH BÁO:** chuỗi `caption`/`context` rút gọn 20 từ (`...`) trên stdout chỉ dùng định vị — khi dịch phải lấy toàn văn từ PDF gốc hoặc đọc đĩa.
-   - **Đọc PDF:** Nếu nội dung và ảnh từng trang PDF đã có sẵn trong tin nhắn đầu (môi trường agent tự đính kèm) — **không đọc lại tệp PDF lần 2**; chỉ đọc `<input.pdf>` khi nội dung tài liệu chưa có trong ngữ cảnh.
+   - **Đọc PDF:** Nếu nội dung và ảnh từng trang PDF đã có sẵn trong tin nhắn đầu (môi trường agent tự đính kèm) — **không đọc lại tệp PDF lần 2 ở Bước 2**; chỉ đọc `<input.pdf>` khi nội dung tài liệu chưa có trong ngữ cảnh. *(Quy tắc này, kể cả câu "không đọc lại tệp PDF" trong các tệp adapter, chỉ áp dụng cho pha dịch. Ở Bước 3 vẫn bắt buộc mở xem lại ảnh trang gốc theo Bước 3 › Độ dài tài liệu & nhìn lại trang gốc.)*
      - **Agent không đọc trực tiếp được PDF** (công cụ đọc tệp không mở được `.pdf`, chỉ xem được ảnh): **không tự tìm công cụ render khác và không cài phần mềm** — render từng cụm `5–8` trang bằng `RenderPages` (cụm cuối không vượt `total_pages` ở Bước 1 — vd tài liệu 12 trang: `'1-8'` rồi `'9-12'`; vượt quá sẽ báo `out of valid range`), rồi mở xem song song các ảnh `work\pages\page_<p>.png` theo đường dẫn cụ thể:
 
        ```powershell
        powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\pdf_fallback_tools.ps1' -Action RenderPages -PdfPath '<input.pdf>' -OutDir 'work\pages' -Pages '1-8'
        ```
 
-       Dịch xong cụm này mới render cụm tiếp theo. Giữ nguyên các ảnh trang đã render: pha dựng bố cục và `CropFromJson` dùng lại chúng (không render lại); chúng được dọn cùng `work\` ở Bước 4.
+       Dịch xong cụm này mới render cụm tiếp theo. Giữ nguyên các ảnh trang đã render (không xóa, không render lại); chúng được dọn cùng `work\` ở Bước 4. `CropFromJson` dùng lại chúng, và ở Bước 3, trước khi dựng mỗi cụm trang, **bắt buộc mở xem lại** đúng các ảnh của cụm đó để nhìn trực tiếp trang gốc (xem Bước 3 › Độ dài tài liệu & nhìn lại trang gốc).
    - **Sàng lọc trước khi cắt fallback (`Triage before Crop`):** Khi gặp trang scan hoặc hình bị tách sót, **KHÔNG dùng `CropFromJson` cho sơ đồ đơn giản (Nhóm A)** — giữ để dựng HTML/CSS ở Bước 3 *(chỉ chạy `RenderPages` trang đó nếu chữ bị mờ)*. Chỉ chạy `RenderPages` + `CropFromJson` cho hình/ảnh chụp phức tạp (**Nhóm B**).
    - **Bắt buộc mở xem song song ảnh đã tách:** Khi có ảnh trong `figures[]` hoặc vừa cắt bằng `CropFromJson`, mở xem **song song trong 1 lượt** từng tệp ảnh theo đường dẫn cụ thể (`work\assets\<figures[].file>` / `work\assets\<out_name>`, tuyệt đối không dùng `*`) để kiểm chứng chất lượng cắt, đối chiếu 1–1 với PDF gốc + `manifest.json`, tránh lắp "mù" và đảm bảo biết rõ nội dung hình để dịch chú thích/nhãn chính xác.
 
@@ -64,15 +64,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
 ---
 
 ## Bước 3: Nạp `si_layout.md` & Tái tạo Từng Trang vào `work\draft.html`
-1. **Nạp chỉ dẫn thiết kế:** Đọc **trọn 1 lần** [si_layout.md](./si_layout.md) (~271 dòng / ~27 KB — đọc toàn bộ trong một lần, không chia đoạn).
+1. **Nạp chỉ dẫn thiết kế:** Đọc **trọn 1 lần** [si_layout.md](./si_layout.md) (~272 dòng / ~28 KB — đọc toàn bộ trong một lần, không chia đoạn).
    - *Tiết kiệm token đọc lại:* Nếu tài liệu `<= 6 trang` và `work\translated.md` vừa được tạo ngay ở lượt trước (đã nằm đầy đủ trong ngữ cảnh), dùng trực tiếp để dựng HTML — **không đọc lại `work\translated.md`**; chỉ đọc lại theo từng đoạn khi tài liệu dài đã chia nhiều lô hoặc ngữ cảnh đã cũ.
 2. **Dựng `work\draft.html` (`<!DOCTYPE html> ... </html>`) chuẩn [si_layout.md](./si_layout.md):**
    - **Chế độ thuần HTML/CSS:** **TUYỆT ĐỐI KHÔNG** viết thanh công cụ đọc, hộp Mục lục tự động, lightbox phóng to ảnh hay bất kỳ `<script>` nào (ngoại trừ đúng 1 thẻ `<script id="MathJax-script" ...>` nếu bài có LaTeX `\( \)` / `\[ \]` — và nhớ **chừa khoảng trắng quanh `<` và `>`**: `\( x < y \)`). Chuyển hóa sạch toàn bộ tag trung gian từ `work\translated.md` — kể cả thẻ mở và thẻ đóng (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `<!-- p:N -->`, `<!-- cont -->`...) — và gắn `<a href="..." target="_blank" rel="noopener">` cho mọi URL/DOI trong `References`.
    - **Global CSS + Cô lập Từng Trang:** Định nghĩa **Global CSS** ở `<head>` (font `'Inter'` + fallback `'Segoe UI'`, cỡ thân bài `18px`, `--page-width` linh hoạt trong `740px–1000px`, bảng màu trích từ PDF gốc, `.pdf-page` khung tờ giấy chiều cao `height: auto`, `.multi-column-flow` cho văn bản chảy liên tục, bảng biểu, callout, `@media print`). Bên trong `<body>`, bọc mỗi trang bằng `<section id="pdf-page-N" class="pdf-page" data-page="N">...</section>`, dùng `id` scoped `#pdf-page-N ...`, `class` và `style="..."` nội tuyến cho các khác biệt cục bộ từng trang.
    - **Ảnh & Sơ đồ:** `html_packager.ps1` phân giải đường dẫn `src` tương đối **theo thư mục cha của `-HtmlPath`** (tức `work\`). Vì vậy, trong `work\draft.html` **BẮT BUỘC viết `src="assets/<tên_file>.png"`** *(tuyệt đối không viết `work/assets/...`)*, chỉ dùng `.png`/`.jpg`/`.jpeg`, đủ `alt` tiếng Việt, toàn văn `<figcaption>`. Đối chiếu `manifest.json` (`box` `0.0–1.0`, `placement`, `source`/`drawings`) + ảnh cắt `CropFromJson` để đặt đúng ảnh Nhóm B / ảnh ô `<td>`, và tái tạo trọn vẹn sơ đồ Nhóm A bằng HTML/CSS.
    - **Comment HTML:** chỉ viết comment theo dạng chuẩn `<!-- nội dung -->`: mở bằng `<!--`, có nội dung ở giữa, đóng bằng đúng `-->`. Không viết comment rỗng dạng `<!-->` hay `<!--->`, và không đóng bằng `--!>`. Auto-QA ở Bước 4 sẽ từ chối các dạng này.
-   - **Độ dài tài liệu:** Nếu `<= 6 trang`, ghi trọn 1 lần vào `work\draft.html`. Nếu `> 6 trang`, ghi `<head>` + Global CSS trước rồi nối dần từng cụm `3–4 trang` (`<section id="pdf-page-...">`) vào `work\draft.html` (đóng `</body></html>` ở lô cuối) — **chạy liên tục hết mọi cụm trang rồi chạy luôn Bước 4 đóng gói xuất tệp; TUYỆT ĐỐI KHÔNG dừng giữa chừng để báo tiến độ hay hỏi có làm tiếp không.**
-   - Thực hiện rà soát 5 điểm ở **Mục 5** của [si_layout.md](./si_layout.md) trước khi đóng gói.
+   - **Độ dài tài liệu & nhìn lại trang gốc:** Dựng bố cục bằng cách **nhìn trực tiếp trang gốc, không dựa vào trí nhớ từ Bước 2**, kể cả khi PDF đã được đính kèm sẵn trong ngữ cảnh. Áp dụng cho mọi độ dài tài liệu.
+     - **Trước khi viết Global CSS:** mở xem ảnh các trang tiêu biểu (trang đầu, trang có bảng, trang có hình) để lấy đúng bảng màu và chọn `--page-width`. Thành phần lặp lại nhiều trang (ô màu, nhãn, kiểu bảng) được định nghĩa thành lớp chung để mọi cụm dùng lại.
+     - **Trước khi viết mỗi cụm:** nếu `work\pages\page_<p>.png` của các trang trong cụm đã có thì mở xem song song đúng các tệp đó. Nếu chưa có thì render cụm đó với `-Scale` mặc định:
+
+       ```powershell
+       powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\pdf_fallback_tools.ps1' -Action RenderPages -PdfPath '<input.pdf>' -OutDir 'work\pages' -Pages '<p1>-<p2>'
+       ```
+
+       rồi mở xem song song. Đối chiếu từng trang với ảnh vừa mở (số cột, bảng/hình vắt ngang trang, màu nền/chữ/ô bảng, đường kẻ, vị trí) rồi mới viết các `<section id="pdf-page-...">` của cụm đó.
+     - Nếu `<= 6 trang`: mở xem toàn bộ các trang rồi ghi trọn 1 lần vào `work\draft.html`. Nếu `> 6 trang`: ghi `<head>` + Global CSS trước, rồi nối dần từng cụm `3–4 trang`, mỗi cụm đều xem lại trang gốc như trên (đóng `</body></html>` ở lô cuối). **Chạy liên tục hết mọi cụm trang rồi chạy luôn Bước 4 đóng gói xuất tệp; TUYỆT ĐỐI KHÔNG dừng giữa chừng để báo tiến độ hay hỏi có làm tiếp không.**
+   - Thực hiện rà soát 6 điểm ở **Mục 5** của [si_layout.md](./si_layout.md) trước khi đóng gói.
 
 ---
 
