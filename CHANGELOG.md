@@ -2,7 +2,7 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [Unreleased]
+## [1.1.78] - 2026-12-09
 ### Changed
 - **Luật chia cột theo dải ở chế độ giữ thiết kế, kèm cổng Auto-QA (`.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `.agents/skills/pdf-to-html-vi-layout/SKILL.md`, `tools/src/html_qa.py`, `tools/src/packager.py`):** rà 5 chương sách nhiều hình cho thấy agent tự đặt lớp lưới `.two-col` cho cả những dải chỉ có chữ, giữ hoặc dời chỗ ngắt cột của bản gốc nên tiếng Việt dài hơn làm một cột dài hẳn ra, cột kia bỏ trống (29 khối lưới chỉ có chữ, nặng nhất lệch ~20 dòng).
   - Mục 3.1 của `si_layout.md` viết lại: tách dải trước (hình/bảng/tiêu đề vắt ngang nằm ngoài khối cột); dải **chỉ có chữ** bắt buộc dùng một khối `.multi-column-flow`, không giữ chỗ ngắt cột gốc; dải có **hình/bảng nằm gọn trong một cột** dùng lớp lưới chuẩn mới `.col-grid` (thêm vào Global CSS và bộ CSS mẫu), đoạn văn vắt cột được cắt đúng chỗ bản gốc cắt, không dời về đầu câu/đầu mục; checklist điểm 2 và dòng mô tả Global CSS trong `SKILL.md` cập nhật theo.
