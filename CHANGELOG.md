@@ -2,7 +2,7 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [Unreleased]
+## [1.1.79] - 2026-12-09
 ### Changed
 - **Sơ đồ nhiều chữ lưu dưới dạng ảnh được dựng lại bằng HTML/CSS ở chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_translation.md`, `.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `.agents/skills/pdf-to-html-vi-layout/SKILL.md`):** rà 5 phần của một báo cáo y khoa cho thấy các lưu đồ và chu trình được lưu trong PDF dưới dạng ảnh luôn bị giữ ảnh kèm khối "Nhãn trên hình (dịch)" dài, vì luật cũ xếp mọi hình `"raster"`/`"hybrid"` vào Nhóm B; trong khi sơ đồ cùng loại vẽ bằng nét vector lại được dựng lại đạt.
   - `si_translation.md`: chọn Nhóm A hay B theo nội dung hình, không theo `source`. Hình chủ yếu là chữ trong ô nối bằng mũi tên/đường kẻ/hình khối đơn giản (lưu đồ, cây quyết định, sơ đồ bậc, chu trình, sơ đồ tổ chức) gắn `[DIAGRAM-A]` kể cả khi là ảnh, dịch đủ chữ, ghi ô–mũi tên–nhãn nhánh theo thứ tự đọc, mở ảnh đã tách để đọc chữ nhỏ; chỉ giữ Nhóm B cho ảnh chụp, biểu đồ số liệu, hình giải phẫu/bản đồ hoặc hình nhiều biểu tượng minh họa.
