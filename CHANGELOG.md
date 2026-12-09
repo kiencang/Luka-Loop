@@ -2,7 +2,7 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [Unreleased]
+## [1.1.80] - 2026-12-10
 ### Changed
 - **Chú giải tiếng Anh cho các từ tiếng Việt nhiều nghĩa trong chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_translation.md`, `.agents/skills/pdf-to-html-vi-layout/si_layout.md`):** thêm *(caption)* sau "chú thích ảnh/hình", *(node)* sau "ô" của sơ đồ (phân biệt với ô bảng và ô lưới `.col-grid`), *(horizontal band)* sau "dải", *(span all columns)* sau "vắt ngang toàn bộ bề rộng các cột" (phân biệt với đoạn văn vắt từ cột trái sang cột phải) và *(connector)* sau "đường nối". Chỉ đổi câu chữ, không đổi luật. Port từ skill-luka-loop 1.0.16.
 
