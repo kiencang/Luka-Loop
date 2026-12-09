@@ -3,7 +3,7 @@
 
 Công cụ AI Agent tự động dịch tài liệu PDF từ tiếng Anh sang tiếng Việt. Không yêu cầu cài thêm bất cứ phần mềm (ngoài công cụ này và phần mềm desktop Agent mà bạn hay dùng) hỗ trợ nào. Chỉ cần mở thư mục trên các agent như [Antigravity](https://antigravity.google/), [Claude Code](https://claude.com/product/claude-code), [OpenCode](https://opencode.ai/) là bắt đầu dùng được ngay. Một số agent khác mà bạn có thể thử là [Cursor](https://cursor.com/) và [Goose](https://goose-docs.ai/).
 
-- Định dạng đầu vào: PDF, và nên là PDF tiêu chuẩn dưới 50 trang (giới hạn an toàn tối đa **300 trang** và **1.000 hình** cho mỗi tệp PDF; với sách PDF tiêu chuẩn dày hơn, có thể đặt vào `input\` và nhờ agent **chia sách** thành từng chương vào `book-split\` trước khi dịch). Với PDF scan ứng dụng vẫn dùng bình thường nhưng tốn thời gian hơn khá nhiều (nếu file scan nhiều ảnh chụp lồng bên trong, file tiêu chuẩn thì tách ảnh rất nhanh).
+- Định dạng đầu vào: PDF, và nên là PDF tiêu chuẩn dưới 50 trang (giới hạn an toàn tối đa **300 trang** và **1.000 hình** cho mỗi tệp PDF; với sách PDF tiêu chuẩn **dày**, nên đặt vào `input\`, nhờ agent **chia sách** thành từng chương vào `book-split\`, rồi dịch **lần lượt từng chương** để bản dịch có chất lượng tốt hơn — xem mục [Chia sách PDF dày thành từng chương](#chia-sách-pdf-dày-thành-từng-chương)). Với PDF scan ứng dụng vẫn dùng bình thường nhưng tốn thời gian hơn khá nhiều (nếu file scan nhiều ảnh chụp lồng bên trong, file tiêu chuẩn thì tách ảnh rất nhanh).
 - Định dạng đầu ra mặc định: Bản dịch tiếng Việt trả về ở cả 2 định dạng đồng thời là HTML và PDF. Định dạng HTML thường có kết quả hiển thị tốt hơn.
 
 PS: Nếu file PDF của bạn chủ yếu là các file scan, hoặc có các hình phức tạp hơn mà phiên bản này không xử lý được, bạn có thể tham khảo bản Max Luka Loop sử dụng công nghệ tách hình mạnh hơn: https://github.com/kiencang/Max-Luka-Loop (PS: Nó mạnh hơn trên các file scan, nhưng nếu là file PDF tiêu chuẩn, thường phiên bản nhỏ gọn lại tốt hơn đáng kể).
@@ -50,8 +50,16 @@ Bạn cũng có thể mở thư mục `luka-loop` trong **OpenCode** trên Windo
 Với sách PDF **tiêu chuẩn (có lớp văn bản)** dài hàng trăm đến hàng nghìn trang (tối đa **3.000 trang**, không áp dụng cho PDF scan thuần ảnh), bạn có thể đặt sách vào thư mục `input/` rồi nhắn tự nhiên như `Chia cuốn ten-sach.pdf trong input` hoặc `Tách sách trong input thành từng chương`:
 
 - Agent tự nhận diện Bookmark điện tử (hoặc tự dò Mục lục in nếu sách không có Bookmark), tự chia nhỏ mọi chương dài trên `100` trang và xuất toàn bộ tệp PDF con vào thư mục riêng `book-split/<tên_sách>/` (giữ nguyên 100% trang, tách riêng phần đầu sách và cuối sách, tự đánh số `_2`, `_3`… nếu chia lại).
-- Sau khi chia xong, bạn có thể yêu cầu dịch từng chương trong `book-split/` như bình thường.
 - Việc chia sách đã được tiến hành kiểm tra trên đa dạng các thể loại sách và có mức chính xác cao, tuy nhiên trên một định dạng quá đặc biệt có thể không như ý, bạn nên kiểm tra lại việc chia tách để đảm bảo đúng ý bạn nhất.
+
+**Nên dịch từng chương thay vì cả cuốn.** Kể cả khi sách chưa vượt giới hạn 300 trang, bạn vẫn nên chia rồi dịch lần lượt từng chương, vì:
+- Mỗi lần dịch, agent chỉ phải giữ trong đầu một chương ngắn, nên đọc kỹ hơn, ít bỏ sót câu, bảng biểu và sơ đồ được dựng lại cẩn thận hơn.
+- Mỗi chương xong là có ngay một tệp HTML/PDF để kiểm tra. Nếu một chương chưa ưng ý, chỉ cần dịch lại chương đó, không phải chạy lại cả cuốn.
+
+Quy trình gợi ý:
+1. Đặt sách vào `input/`, nhắn `Chia cuốn ten-sach.pdf trong input`.
+2. Mở `book-split/<tên_sách>/` kiểm tra các tệp chương nếu bạn muốn, ứng dụng cũng hiển thị ngay danh sách chương trong giao diện ứng dụng để bạn tiện kiểm tra.
+3. Dịch từng chương, ví dụ `Dịch book-split/ten-sach/03_chuong_2.pdf sang tiếng Việt.` (thêm `giữ định dạng` nếu muốn giữ bố cục gốc).
 
 ## Yêu cầu hệ thống
 - **Hệ điều hành:** Windows 10 hoặc Windows 11 **64-bit (x64)** *(bộ công cụ `extract_assets.exe` hiện biên dịch ở kiến trúc x64, chưa hỗ trợ Windows 32-bit), hầu hết các máy tính hiện nay trên thị trường đều là bản 64-bit*.
