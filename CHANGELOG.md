@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.82] - 2026-12-11
+### Changed
+- **Cắt lại ảnh bị cắt hỏng rõ ràng ở cả hai skill (`.agents/skills/pdf-to-html-vi/SKILL.md`, `.agents/skills/pdf-to-html-vi-layout/SKILL.md`):** agent vốn đã phải mở xem từng ảnh đã tách để đối chiếu với trang gốc, nhưng chỉ hình bị tách sót mới được đưa sang `RenderPages` + `CropFromJson`; ảnh đã tách mà hỏng thì vẫn được dùng. Nay ảnh Nhóm B thiếu một phần hình, mất nhãn trục (axis labels, tick labels), chú giải (legend) hay chữ trong hình, hoặc dính chữ ngoài hình (đoạn văn, chú thích hình) được cắt lại theo Phụ lục và dùng `out_name` mới thay ảnh cũ. Hình bị gộp không nằm trong danh sách vì các hình con thường thuộc cùng một hình; sơ đồ đơn giản (Nhóm A) bị cắt hỏng vẫn dựng bằng HTML/CSS. Port từ skill-luka-loop 1.0.19.
+
 ## [1.1.81] - 2026-12-11
 ### Changed
 - **Thuật ngữ web chuẩn trong chỉ dẫn của cả hai skill (`.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `si_translation.md`, `SKILL.md`; `.agents/skills/pdf-to-html-vi/si_academic_html.md`, `SKILL.md`):** thay những từ dịch gượng hoặc sai nghĩa bằng thuật ngữ agent quen dùng trong ngành web: *Typography*, *Senior Layout Engineer & Typographer*, *sans-serif*, `font-weight` (thay cho "trọng số"), `badge`, *Base CSS*, *media query*, *Pre-flight Checklist*, "nhiễu (noise)" của bản scan (thay cho "tạp âm", vốn là nhiễu âm thanh), "thẻ trung gian (intermediate tags)"; riêng `pdf-to-html-vi`: *Senior Front-end Engineer*, *reader shell*, nút chuyển *theme*, *lightbox*, *inject*, "khả năng truy cập (accessibility)" (thay cho "Truy cập"), *semantic HTML*, *wrap*. Chỉ đổi câu chữ, không đổi luật hay số mục. Port từ skill-luka-loop 1.0.18.
