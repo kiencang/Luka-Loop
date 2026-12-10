@@ -31,7 +31,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
   - **Tham số:** `-PdfPath` hoặc `-TranscriptPath` *(chỉ dùng trong Antigravity — xem [antigravity.md](../../adapters/antigravity.md))*, `-OutDir` *(mặc định `work\assets`)*, `-Dpi <int>` *(`36–1200`, mặc định `180`; tăng `250`–`300` với ảnh/sơ đồ Nhóm B chữ nhỏ)*, `-Meta` *(xuất `manifest.json`)*, `-MaxMetaBytes <int>` *(mặc định `16384`)*, `-MaxMetaWords <int>` *(mặc định `20`; đặt `0` để in đủ)*.
   - **Giới hạn an toàn:** Tối đa `300` trang và `1.000` hình mỗi tệp PDF (giới hạn `300` trang cũng áp dụng cho `RenderPages`). Nếu công cụ dừng và báo lỗi vượt ngưỡng (`safety limit`), **dừng ngay quy trình (không gọi `RenderPages` hay tìm cách lách)** và hướng dẫn người dùng tách tệp PDF thành các phần/chương nhỏ hơn (`<= 300` trang, khuyến nghị `< 50` trang) rồi dịch từng phần.
   - **Đầu ra `manifest.json` & stdout:** `pdf`, `dpi`, `total_pages`, `scanned_pages[]` (`1`-based), và `figures[]` (`file`, `page`, `source` `"raster"|"vector"|"hybrid"`, `drawings` `int`, `placement` `"figure"|"table_cell"`, `box` `[x0, y0, x1, y1]` chuẩn hóa `0.0–1.0` **cùng hệ tọa độ với `CropFromJson`**, `width_px`, `height_px`, `caption`, `context`). Stdout luôn in `Resolved PDF -> <path>` (dùng khi cần fallback scan) và khối `=== MANIFEST JSON START ===` (nếu `<= -MaxMetaBytes`) hoặc báo `Manifest too large for stdout` để đọc tệp theo từng đoạn.
-  - **Fallback PDF scan / cắt hình thủ công (`tools\pdf_fallback_tools.ps1`):** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục: Fallback PDF Scan** khi `scanned_pages` khác rỗng hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót.
+  - **Fallback PDF scan / cắt hình thủ công (`tools\pdf_fallback_tools.ps1`):** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục: Fallback PDF Scan** khi `scanned_pages` khác rỗng hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót **hoặc cắt hỏng rõ ràng**.
 
 ---
 
@@ -48,8 +48,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\extract_pdf_asset
        ```
 
        Dịch xong cụm này mới render cụm tiếp theo. Giữ nguyên các ảnh trang đã render (không xóa, không render lại); chúng được dọn cùng `work\` ở Bước 4. `CropFromJson` dùng lại chúng, và ở Bước 3, trước khi dựng mỗi cụm trang, **bắt buộc mở xem lại** đúng các ảnh của cụm đó để nhìn trực tiếp trang gốc (xem Bước 3 › Độ dài tài liệu & nhìn lại trang gốc).
-   - **Sàng lọc trước khi cắt fallback (`Triage before Crop`):** Khi gặp trang scan hoặc hình bị tách sót, **KHÔNG dùng `CropFromJson` cho sơ đồ đơn giản (Nhóm A)** — giữ để dựng HTML/CSS ở Bước 3 *(chỉ chạy `RenderPages` trang đó nếu chữ bị mờ)*. Chỉ chạy `RenderPages` + `CropFromJson` cho hình/ảnh chụp phức tạp (**Nhóm B**).
-   - **Bắt buộc mở xem song song ảnh đã tách:** Khi có ảnh trong `figures[]` hoặc vừa cắt bằng `CropFromJson`, mở xem **song song trong 1 lượt** từng tệp ảnh theo đường dẫn cụ thể (`work\assets\<figures[].file>` / `work\assets\<out_name>`, tuyệt đối không dùng `*`) để kiểm chứng chất lượng cắt, đối chiếu 1–1 với PDF gốc + `manifest.json`, tránh lắp "mù" và đảm bảo biết rõ nội dung hình để dịch chú thích/nhãn chính xác.
+   - **Sàng lọc trước khi cắt fallback (`Triage before Crop`):** Khi gặp trang scan hoặc hình bị tách sót **hay cắt hỏng**, **KHÔNG dùng `CropFromJson` cho sơ đồ đơn giản (Nhóm A)** — giữ để dựng HTML/CSS ở Bước 3 *(chỉ chạy `RenderPages` trang đó nếu chữ bị mờ)*. Chỉ chạy `RenderPages` + `CropFromJson` cho hình/ảnh chụp phức tạp (**Nhóm B**).
+   - **Bắt buộc mở xem song song ảnh đã tách:** Khi có ảnh trong `figures[]` hoặc vừa cắt bằng `CropFromJson`, mở xem **song song trong 1 lượt** từng tệp ảnh theo đường dẫn cụ thể (`work\assets\<figures[].file>` / `work\assets\<out_name>`, tuyệt đối không dùng `*`) để kiểm chứng chất lượng cắt, đối chiếu 1–1 với PDF gốc + `manifest.json`, tránh lắp "mù" và đảm bảo biết rõ nội dung hình để dịch chú thích/nhãn chính xác. **Ảnh Nhóm B bị cắt hỏng rõ ràng (thiếu một phần hình; mất nhãn trục (axis labels, tick labels), chú giải (legend) hay chữ trong hình; dính chữ ngoài hình như đoạn văn hoặc chú thích hình (caption)) → `RenderPages` trang đó rồi `CropFromJson` lại theo Phụ lục và dùng `out_name` mới thay ảnh cũ.**
 
 2. **Xuất bản dịch trung gian `work\translated.md` (tuân thủ [si_translation.md](./si_translation.md)):**
    - Chỉ viết **nội dung tiếng Việt đã dịch đầy đủ**, bọc từng trang bằng thẻ ngắn:
@@ -137,7 +137,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'tools\html_packager.ps1
 ---
 
 ## Phụ lục: Fallback PDF Scan (`tools\pdf_fallback_tools.ps1`)
-Chỉ sử dụng khi Bước 1 phát hiện trang scan (`scanned_pages` khác rỗng) hoặc PDF chuẩn có hình/biểu đồ phức tạp bị tách sót (**không mở đọc mã nguồn `tools\pdf_fallback_tools.ps1`**):
+Chỉ sử dụng khi Bước 1 phát hiện trang scan (`scanned_pages` khác rỗng) hoặc PDF chuẩn có hình/biểu đồ phức tạp bị tách sót **hoặc cắt hỏng rõ ràng** (**không mở đọc mã nguồn `tools\pdf_fallback_tools.ps1`**):
 
 > **Quy tắc Sàng lọc trước khi Cắt (`Triage before Crop`):**
 > - **Sơ đồ/biểu đồ đơn giản (Nhóm A — tái tạo được bằng HTML/CSS):** **KHÔNG dùng `CropFromJson`**. Nếu ảnh trang có sẵn từ PDF đã đọc rõ chữ → bỏ qua cả `RenderPages` lẫn `CropFromJson`, dựng thẳng HTML/CSS ở Bước 3; chỉ gọi `RenderPages` trang đó nếu cần soi chữ mờ.
