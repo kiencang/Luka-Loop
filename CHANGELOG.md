@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.81] - 2026-12-11
+### Changed
+- **Thuật ngữ web chuẩn trong chỉ dẫn của cả hai skill (`.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `si_translation.md`, `SKILL.md`; `.agents/skills/pdf-to-html-vi/si_academic_html.md`, `SKILL.md`):** thay những từ dịch gượng hoặc sai nghĩa bằng thuật ngữ agent quen dùng trong ngành web: *Typography*, *Senior Layout Engineer & Typographer*, *sans-serif*, `font-weight` (thay cho "trọng số"), `badge`, *Base CSS*, *media query*, *Pre-flight Checklist*, "nhiễu (noise)" của bản scan (thay cho "tạp âm", vốn là nhiễu âm thanh), "thẻ trung gian (intermediate tags)"; riêng `pdf-to-html-vi`: *Senior Front-end Engineer*, *reader shell*, nút chuyển *theme*, *lightbox*, *inject*, "khả năng truy cập (accessibility)" (thay cho "Truy cập"), *semantic HTML*, *wrap*. Chỉ đổi câu chữ, không đổi luật hay số mục. Port từ skill-luka-loop 1.0.18.
+
 ## [1.1.80] - 2026-12-10
 ### Changed
 - **Chú giải tiếng Anh cho các từ tiếng Việt nhiều nghĩa trong chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_translation.md`, `.agents/skills/pdf-to-html-vi-layout/si_layout.md`):** thêm *(caption)* sau "chú thích ảnh/hình", *(node)* sau "ô" của sơ đồ (phân biệt với ô bảng và ô lưới `.col-grid`), *(horizontal band)* sau "dải", *(span all columns)* sau "vắt ngang toàn bộ bề rộng các cột" (phân biệt với đoạn văn vắt từ cột trái sang cột phải) và *(connector)* sau "đường nối". Chỉ đổi câu chữ, không đổi luật. Port từ skill-luka-loop 1.0.16.
