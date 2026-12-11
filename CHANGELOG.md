@@ -2,6 +2,10 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
+## [1.1.84] - 2026-12-12
+### Changed
+- **Bảng in xoay ngang và độ rộng cột bảng ở chế độ giữ thiết kế (`.agents/skills/pdf-to-html-vi-layout/si_layout.md`, `SKILL.md`):** port từ skill-luka-loop 1.0.21. Bảng mà bản gốc in xoay 90° trên trang dọc, hoặc bảng trên trang gốc khổ ngang, được dựng thẳng trên trang `.page-landscape` rộng `1300px` (thay vì bị ép vào trần `1000px`), cuộn ngang trên màn hình hẹp, và riêng các trang này in ra khổ A4 ngang qua trang in có tên `@page landscape` (đã thử với `html_packager.ps1 -PreserveLayout -AlsoPdf`). Mục 3.4 yêu cầu để trình duyệt tự chia độ rộng cột theo nội dung, không dùng `table-layout: fixed` kèm `<colgroup>` chia % cho mọi cột, không cắt giữa chữ trong ô bảng; Checklist kiểm cả hai. Đồng bộ thông số `si_layout.md` trong `SKILL.md` (`~295 dòng / ~37 KB`).
+
 ## [1.1.83] - 2026-12-11
 ### Security
 - **Ghim MathJax đúng phiên bản `3.2.2` (`tools/src/html_qa.py`, `.agents/skills/pdf-to-html-vi/si_academic_html.md`, `.agents/skills/pdf-to-html-vi-layout/si_layout.md`, hai `SKILL.md`):** thẻ `<script>` mẫu trước đây trỏ tới `mathjax@3`, địa chỉ tự đi theo bản 3.x mới nhất; vì CSP tin cả thư mục MathJax, một bản 3.x bị chèn mã độc trong tương lai sẽ lọt vào mọi bản dịch đã giao. npm không cho đăng lại cùng số phiên bản với nội dung khác, nên thẻ mẫu nay dùng `mathjax@3.2.2` (bản 3.x cuối cùng, phát hành 2022; `mathjax@3` hiện trả về đúng tệp này nên hiển thị không đổi). Auto-QA chỉ chấp nhận `3.2.2` từ jsDelivr hoặc cdnjs, thông báo lỗi ghi sẵn thẻ đúng; test mới bảo đảm thẻ trong hai tệp SI khớp địa chỉ Auto-QA chấp nhận. Bản dịch đã giao không bị ảnh hưởng. Port từ skill-luka-loop (`cd43256`).

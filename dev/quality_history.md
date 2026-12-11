@@ -45,7 +45,7 @@ Mỗi lần phát hành thêm một dòng. Các bản cùng mã tách hình (ch�
 | v1.1.43 | 4.776 (90,8%) | 297 | 113 | 73 | 154 | 4 | 473 | 89,5% | 0,35 |
 | v1.1.44 | 4.786 (91,0%) | 285 | 115 | 73 | 154 | 4 | 466 | 89,5% | 0,40 |
 | v1.1.45 | 4.786 (91,0%) | 285 | 115 | 73 | 153 | 4 | 465 | 89,4% | 0,37 |
-| v1.1.46 – v1.1.83 | 4.786 (91,0%) | 285 | 115 | 73 | 153 | 4 | 465 | 89,4% | 0,35 |
+| v1.1.46 – v1.1.84 | 4.786 (91,0%) | 285 | 115 | 73 | 153 | 4 | 465 | 89,4% | 0,35 |
 
 ¹ **Tốc độ chỉ mang tính tương đối:** phụ thuộc cấu hình máy và điều kiện lúc đo (số tiến trình song song, máy có đang chạy việc khác không). Các lần đo v1.1.23 và v1.1.24 chạy khi máy đang bận việc khác. Đừng so tốc độ giữa các dòng như số liệu chính xác.
 
@@ -78,7 +78,7 @@ Mỗi lần phát hành thêm một dòng. Các bản cùng mã tách hình (ch�
 | v1.1.43 | 3.262 · 323 | 839 · 103 | 351 · 17 | 324 · 30 |
 | v1.1.44 | 3.269 · 317 | 842 · 102 | 351 · 17 | 324 · 30 |
 | v1.1.45 | 3.269 · 316 | 842 · 102 | 351 · 17 | 324 · 30 |
-| v1.1.46 – v1.1.83 | 3.269 · 316 | 842 · 102 | 351 · 17 | 324 · 30 |
+| v1.1.46 – v1.1.84 | 3.269 · 316 | 842 · 102 | 351 · 17 | 324 · 30 |
 
 ## Nguồn số liệu
 
@@ -107,7 +107,7 @@ Mỗi lần phát hành thêm một dòng. Các bản cùng mã tách hình (ch�
 | v1.1.43 | `8f335cc` | 2026-11-27 | `2ca55b4ef382906f` |
 | v1.1.44 | `f850900` | 2026-11-27 | `261b5e0bcbcb1575` |
 | v1.1.45 | `9f8b26e` | 2026-11-27 | `002a3a9249299789` |
-| v1.1.46 – v1.1.83 | `8361847` | 2026-11-27 | `71af53003726c4c8` |
+| v1.1.46 – v1.1.84 | `8361847` | 2026-11-27 | `71af53003726c4c8` |
 
 Dấu vân tay là mã băm của `tools/src/figure_detector/*.py` và `tools/src/image_ops.py`; kết quả từng trang nằm trong `%TEMP%\luka_doclaynet_eval\pages\<dấu vân tay>.jsonl` (bộ đệm cục bộ, có thể bị xóa).
 
