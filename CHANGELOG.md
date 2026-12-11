@@ -2,7 +2,7 @@
 
 Tất cả những thay đổi đáng chú ý của dự án **Luka-Loop** sẽ được ghi lại trong file này.
 
-## [1.1.81] - 2026-12-11
+## [1.1.83] - 2026-12-11
 ### Security
 - **Ghim MathJax đúng phiên bản `3.2.2` (`tools/src/html_qa.py`, `.agents/skills/pdf-to-html-vi/si_academic_html.md`, `.agents/skills/pdf-to-html-vi-layout/si_layout.md`, hai `SKILL.md`):** thẻ `<script>` mẫu trước đây trỏ tới `mathjax@3`, địa chỉ tự đi theo bản 3.x mới nhất; vì CSP tin cả thư mục MathJax, một bản 3.x bị chèn mã độc trong tương lai sẽ lọt vào mọi bản dịch đã giao. npm không cho đăng lại cùng số phiên bản với nội dung khác, nên thẻ mẫu nay dùng `mathjax@3.2.2` (bản 3.x cuối cùng, phát hành 2022; `mathjax@3` hiện trả về đúng tệp này nên hiển thị không đổi). Auto-QA chỉ chấp nhận `3.2.2` từ jsDelivr hoặc cdnjs, thông báo lỗi ghi sẵn thẻ đúng; test mới bảo đảm thẻ trong hai tệp SI khớp địa chỉ Auto-QA chấp nhận. Bản dịch đã giao không bị ảnh hưởng. Port từ skill-luka-loop (`cd43256`).
 
