@@ -34,10 +34,12 @@ class _FakeBrowser:
     """Minimal stand-in for subprocess.Popen driven by a behaviour name."""
 
     calls: list[list[str]] = []
+    envs: list[dict[str, str] | None] = []
     behaviour = "ok"
 
-    def __init__(self, cmd: list[str], stdout=None, stderr=None) -> None:
+    def __init__(self, cmd: list[str], stdout=None, stderr=None, env=None) -> None:
         type(self).calls.append(list(cmd))
+        type(self).envs.append(env)
         self.pid = 4294967
         self.returncode: int | None = None
         out_arg = next(a for a in cmd if a.startswith("--print-to-pdf="))
@@ -77,6 +79,7 @@ class TestPdfExportResilience(unittest.TestCase):
         self._prev_cwd = os.getcwd()
         os.chdir(self.tmp)
         _FakeBrowser.calls = []
+        _FakeBrowser.envs = []
         fake_exe = self.tmp / "fake_browser.exe"
         fake_exe.write_bytes(b"")
         self._patches = [
@@ -115,6 +118,19 @@ class TestPdfExportResilience(unittest.TestCase):
         self.assertFalse(self.work.exists())
         self.assertEqual(pdfx.HEADLESS_VIRTUAL_TIME_BUDGET_MS, 7000)
         self.assertIn("--virtual-time-budget=7000", _FakeBrowser.calls[0])
+
+    def test_browser_env_drops_compat_layer_only(self) -> None:
+        # With __COMPAT_LAYER set, Edge relaunches itself and exits before writing the PDF.
+        _FakeBrowser.behaviour = "ok"
+        with mock.patch.dict(os.environ, {"__COMPAT_LAYER": "DetectorsAppHealth", "LUKA_TEST_KEEP": "1"}):
+            _html, pdf, _log = self._package()
+            self.assertEqual(os.environ["__COMPAT_LAYER"], "DetectorsAppHealth", "the parent environment is untouched")
+        self.assertIsNotNone(pdf)
+        env = _FakeBrowser.envs[0]
+        self.assertIsNotNone(env)
+        self.assertNotIn("__COMPAT_LAYER", {k.upper() for k in env})
+        self.assertEqual(env.get("LUKA_TEST_KEEP"), "1")
+        self.assertIn("PATH", {k.upper() for k in env})
 
     def _assert_degraded_to_html_only(self, html: Path, pdf: Path | None, log: str) -> None:
         self.assertIsNone(pdf)

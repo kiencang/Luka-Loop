@@ -523,7 +523,7 @@ try {
 
         # Real LaTeX with MathJax <script> passes
         $mathOk = Join-Path $qaDir 'math_ok.html'
-        [System.IO.File]::WriteAllText($mathOk, '<!DOCTYPE html><html><head><script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head><body><p>Formula \(a+b\)</p></body></html>', (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllText($mathOk, '<!DOCTYPE html><html><head><script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head><body><p>Formula \(a+b\)</p></body></html>', (New-Object System.Text.UTF8Encoding($false)))
         $rMath = Invoke-CliPs1 $packPs1 @('-Action', 'EmbedImages', '-HtmlPath', $mathOk, '-OutHtmlPath', (Join-Path $qaDir 'math_out.html'))
         Assert-Equal 0 $rMath.ExitCode "MathJax HTML failed: $($rMath.Output)"
 
@@ -942,9 +942,9 @@ try {
         # 5. Red-team allowlist & ADS rejections via CLI
         $badPayloads = @(
             @{ Name = 'search_ms'; Html = '<!DOCTYPE html><html><head></head><body><a href="search-ms:crumb=location:\\evil\s">x</a></body></html>'; Rx = 'Disallowed dangerous URI' },
-            @{ Name = 'latex_js';  Html = '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head><body><p>\( \href{javascript:alert(1)}{x} \)</p></body></html>'; Rx = 'Disallowed dangerous URI' },
-            @{ Name = 'latex_def'; Html = '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head><body><p>\( \def\h{\href} \h{search-ms:query=x}{x} \)</p></body></html>'; Rx = 'Disallowed dangerous URI' },
-            @{ Name = 'latex_br';  Html = '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head><body><p>\( \href{ms-settings:display#{a}}{x} \)</p></body></html>'; Rx = 'Disallowed dangerous URI' },
+            @{ Name = 'latex_js';  Html = '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head><body><p>\( \href{javascript:alert(1)}{x} \)</p></body></html>'; Rx = 'Disallowed dangerous URI' },
+            @{ Name = 'latex_def'; Html = '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head><body><p>\( \def\h{\href} \h{search-ms:query=x}{x} \)</p></body></html>'; Rx = 'Disallowed dangerous URI' },
+            @{ Name = 'latex_br';  Html = '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head><body><p>\( \href{ms-settings:display#{a}}{x} \)</p></body></html>'; Rx = 'Disallowed dangerous URI' },
             @{ Name = 'svg_anim';  Html = '<!DOCTYPE html><html><head></head><body><svg><animate attributeName="href" to="javascript:alert(1)"/></svg></body></html>'; Rx = 'Disallowed HTML tag' },
             @{ Name = 'css_iset';  Html = '<!DOCTYPE html><html><head><style>body{background:image-set("https://evil.example/px.png" 1x);}</style></head><body></body></html>'; Rx = 'Disallowed external resource' }
         )

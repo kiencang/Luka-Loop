@@ -34,6 +34,18 @@ _HEADLESS_ALLOWED_HOSTS_RULE = (
     "EXCLUDE fonts.googleapis.com, "
     "EXCLUDE fonts.gstatic.com"
 )
+# Windows app-compatibility layer variable. When the parent process carries it (seen as
+# `__COMPAT_LAYER=DetectorsAppHealth` under some desktop apps, and passed on by PowerShell 7 but not by Windows
+# PowerShell 5.1), Edge relaunches itself and the launched process exits 0 before the PDF is written, so the export
+# was reported as failed. It is not a security control; only the copy of the environment given to the browser drops it.
+_BROWSER_ENV_DROP = frozenset({"__COMPAT_LAYER"})
+
+
+def _browser_env() -> dict[str, str]:
+    """Environment for the headless browser: the current one minus variables that make it relaunch itself."""
+    return {k: v for k, v in os.environ.items() if k.upper() not in _BROWSER_ENV_DROP}
+
+
 # Virtual-time budget (ms) for headless print: network fetches do not consume it, but MathJax typesetting does.
 HEADLESS_VIRTUAL_TIME_BUDGET_MS = 7000
 
@@ -159,7 +171,7 @@ def html_to_pdf(
             uri,
         ]
         with open(out_log, "wb") as fout, open(err_log, "wb") as ferr:
-            proc = subprocess.Popen(cmd, stdout=fout, stderr=ferr)
+            proc = subprocess.Popen(cmd, stdout=fout, stderr=ferr, env=_browser_env())
             try:
                 proc.wait(timeout=timeout_seconds)
             except subprocess.TimeoutExpired as exc:
