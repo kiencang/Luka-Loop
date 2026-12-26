@@ -68,7 +68,7 @@ Xem chi tiết ở mục [Chia sách PDF dày thành từng chương](#chia-sác
 |---|---|
 | Dịch PDF tiêu chuẩn trên máy, cùng Agent desktop | **Luka-Loop** (bản này) |
 | Chủ yếu dịch PDF scan | [Max-Luka-Loop](https://github.com/kiencang/Max-Luka-Loop): dùng công nghệ tách hình phù hợp hơn cho định dạng scan. Nó mạnh hơn trên các file scan, nhưng nếu là file PDF tiêu chuẩn, thường phiên bản nhỏ gọn (Luka-Loop) lại tốt hơn đáng kể |
-| Cách dùng đơn giản hơn, không phải cài cắm phần mềm gì nhiều, chất lượng tương đương với Gemini | [skill-luka-loop](https://github.com/kiencang/skill-luka-loop): thậm chí còn dịch được cả chữ nằm trong hình, tính năng mà công cụ này hiện không có |
+| Cách dùng đơn giản hơn, không phải cài cắm phần mềm gì nhiều, chất lượng tương đương với Gemini | [skill-luka-loop](https://github.com/kiencang/skill-luka-loop): thậm chí còn dịch được cả chữ nằm trong hình, tính năng mà công cụ Luka-Loop hiện không có. Ngoài ra ngưỡng trên Gemini Task dịch thoải mái hơn trên Antigravity đáng kể. |
 
 ## Dùng với Agent
 
